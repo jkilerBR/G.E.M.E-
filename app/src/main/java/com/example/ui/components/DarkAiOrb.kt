@@ -24,9 +24,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -45,9 +47,11 @@ import com.example.R
 import com.example.model.AssistantStatus
 import com.example.ui.theme.AbyssalCyan
 import com.example.ui.theme.AmethystBright
+import com.example.ui.theme.AmethystGlow
 import com.example.ui.theme.AmethystPrimary
 import com.example.ui.theme.CrimsonBright
 import com.example.ui.theme.CrimsonSecondary
+import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -57,15 +61,18 @@ fun DarkAiOrb(
     rmsDb: Float,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    orbSize: Dp = 200.dp
+    orbSize: Dp = 184.dp
 ) {
     val infinite = rememberInfiniteTransition(label = "dark_orb_pulse")
 
     val breathScale by infinite.animateFloat(
-        initialValue = 0.96f,
-        targetValue = 1.04f,
+        initialValue = 0.97f,
+        targetValue = 1.03f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = if (status == AssistantStatus.THINKING) 850 else 2600, easing = FastOutSlowInEasing),
+            animation = tween(
+                durationMillis = if (status == AssistantStatus.THINKING) 820 else 2800,
+                easing = FastOutSlowInEasing
+            ),
             repeatMode = RepeatMode.Reverse
         ),
         label = "breath_scale"
@@ -75,17 +82,33 @@ fun DarkAiOrb(
         initialValue = 0f,
         targetValue = 360f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = if (status == AssistantStatus.THINKING) 2200 else 11000, easing = LinearEasing),
+            animation = tween(
+                durationMillis = if (status == AssistantStatus.THINKING) 2100 else 12000,
+                easing = LinearEasing
+            ),
             repeatMode = RepeatMode.Restart
         ),
         label = "orbit_angle"
+    )
+
+    val reverseOrbitAngle by infinite.animateFloat(
+        initialValue = 360f,
+        targetValue = 0f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(
+                durationMillis = if (status == AssistantStatus.THINKING) 3200 else 18000,
+                easing = LinearEasing
+            ),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "reverse_orbit_angle"
     )
 
     val wavePhase by infinite.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1500, easing = LinearEasing),
+            animation = tween(durationMillis = 1550, easing = LinearEasing),
             repeatMode = RepeatMode.Restart
         ),
         label = "wave_phase"
@@ -105,6 +128,13 @@ fun DarkAiOrb(
         AssistantStatus.ERROR -> CrimsonBright
         AssistantStatus.IDLE -> CrimsonSecondary
     }
+    val highlightGlow = when (status) {
+        AssistantStatus.LISTENING -> CrimsonBright
+        AssistantStatus.THINKING -> AbyssalCyan
+        AssistantStatus.SPEAKING -> AmethystGlow
+        AssistantStatus.ERROR -> CrimsonBright
+        AssistantStatus.IDLE -> AmethystGlow
+    }
 
     val cd = stringResource(R.string.orb_content_description)
     val previewPainter = if (LocalInspectionMode.current) {
@@ -114,7 +144,7 @@ fun DarkAiOrb(
     }
 
     val dynamicBoost = if (status == AssistantStatus.LISTENING) rmsDb * 0.14f else 0f
-    val containerSize = orbSize + 72.dp
+    val containerSize = orbSize + 88.dp
 
     Box(
         contentAlignment = Alignment.Center,
@@ -125,73 +155,129 @@ fun DarkAiOrb(
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
             val center = Offset(size.width / 2f, size.height / 2f)
-            val baseRadius = size.minDimension * 0.36f
+            val orbRadius = (orbSize.toPx() / 2f)
 
+            // Wide soft ambient aura blending orb into the obsidian background
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(
-                        primaryGlow.copy(alpha = when (status) {
-                            AssistantStatus.LISTENING -> 0.42f + rmsDb * 0.25f
-                            AssistantStatus.SPEAKING -> 0.38f
-                            AssistantStatus.THINKING -> 0.34f
-                            AssistantStatus.ERROR -> 0.32f
-                            AssistantStatus.IDLE -> 0.22f
-                        }),
-                        secondaryGlow.copy(alpha = 0.08f),
-                        primaryGlow.copy(alpha = 0f)
+                    colorStops = arrayOf(
+                        0.0f to primaryGlow.copy(
+                            alpha = when (status) {
+                                AssistantStatus.LISTENING -> 0.44f + rmsDb * 0.22f
+                                AssistantStatus.SPEAKING -> 0.40f
+                                AssistantStatus.THINKING -> 0.36f
+                                AssistantStatus.ERROR -> 0.34f
+                                AssistantStatus.IDLE -> 0.28f
+                            }
+                        ),
+                        0.48f to primaryGlow.copy(alpha = 0.15f),
+                        0.76f to secondaryGlow.copy(alpha = 0.06f),
+                        1.0f to Color.Transparent
                     ),
                     center = center,
-                    radius = baseRadius * 1.48f
+                    radius = size.minDimension * 0.50f
                 ),
-                radius = baseRadius * 1.48f,
+                radius = size.minDimension * 0.50f,
                 center = center
             )
 
+            // Fine static concentric telemetry ring with subtle tick dots
+            val outerRingRadius = orbRadius + 24.dp.toPx()
+            drawCircle(
+                color = primaryGlow.copy(alpha = 0.14f),
+                radius = outerRingRadius,
+                center = center,
+                style = Stroke(width = 1.dp.toPx())
+            )
+            for (i in 0 until 12) {
+                val angleRad = (i * 30.0) * PI / 180.0
+                val isCardinal = i % 3 == 0
+                val tickPos = Offset(
+                    x = center.x + (outerRingRadius * cos(angleRad)).toFloat(),
+                    y = center.y + (outerRingRadius * sin(angleRad)).toFloat()
+                )
+                drawCircle(
+                    color = if (isCardinal) highlightGlow.copy(alpha = 0.55f) else primaryGlow.copy(alpha = 0.22f),
+                    radius = if (isCardinal) 2.dp.toPx() else 1.2.dp.toPx(),
+                    center = tickPos
+                )
+            }
+
+            // Inner dashed counter-orbiting ring
+            val innerOrbitRadius = orbRadius + 14.dp.toPx()
+            val innerSize = Size(innerOrbitRadius * 2f, innerOrbitRadius * 2f)
+            val innerTopLeft = Offset(center.x - innerOrbitRadius, center.y - innerOrbitRadius)
+            drawArc(
+                color = secondaryGlow.copy(alpha = if (status == AssistantStatus.THINKING) 0.72f else 0.28f),
+                startAngle = reverseOrbitAngle,
+                sweepAngle = 55f,
+                useCenter = false,
+                topLeft = innerTopLeft,
+                size = innerSize,
+                style = Stroke(width = 1.5.dp.toPx(), cap = StrokeCap.Round)
+            )
+            drawArc(
+                color = primaryGlow.copy(alpha = if (status == AssistantStatus.THINKING) 0.65f else 0.22f),
+                startAngle = reverseOrbitAngle + 180f,
+                sweepAngle = 42f,
+                useCenter = false,
+                topLeft = innerTopLeft,
+                size = innerSize,
+                style = Stroke(width = 1.5.dp.toPx(), cap = StrokeCap.Round)
+            )
+
+            // Reactive expanding audio waves during listening/speaking
             if (status == AssistantStatus.LISTENING || status == AssistantStatus.SPEAKING) {
                 for (i in 0 until 2) {
                     val phase = (wavePhase + i * 0.5f) % 1f
-                    val ringRadius = baseRadius * (1.02f + phase * (0.36f + dynamicBoost))
-                    val ringAlpha = (1f - phase) * if (status == AssistantStatus.LISTENING) 0.72f else 0.52f
+                    val ringRadius = orbRadius + (10.dp.toPx() + phase * (44.dp.toPx() + dynamicBoost * 40.dp.toPx()))
+                    val ringAlpha = (1f - phase) * if (status == AssistantStatus.LISTENING) 0.75f else 0.50f
                     drawCircle(
                         color = if (i == 0) primaryGlow.copy(alpha = ringAlpha) else secondaryGlow.copy(alpha = ringAlpha),
                         radius = ringRadius,
                         center = center,
-                        style = Stroke(width = (3f - phase * 2f).dp.toPx())
+                        style = Stroke(width = (2.8f - phase * 1.8f).dp.toPx())
                     )
                 }
             }
 
-            val outerOrbitRadius = baseRadius * 1.18f
-            val arcSize = Size(outerOrbitRadius * 2f, outerOrbitRadius * 2f)
-            val topLeft = Offset(center.x - outerOrbitRadius, center.y - outerOrbitRadius)
+            // Primary luminous orbital arc with satellite glow dot
+            val arcRadius = outerRingRadius + 4.dp.toPx()
+            val arcSize = Size(arcRadius * 2f, arcRadius * 2f)
+            val arcTopLeft = Offset(center.x - arcRadius, center.y - arcRadius)
 
             drawArc(
-                color = primaryGlow.copy(alpha = if (status == AssistantStatus.THINKING) 0.9f else 0.42f),
+                color = primaryGlow.copy(alpha = if (status == AssistantStatus.THINKING) 0.92f else 0.52f),
                 startAngle = orbitAngle,
-                sweepAngle = if (status == AssistantStatus.THINKING) 110f else 75f,
+                sweepAngle = if (status == AssistantStatus.THINKING) 118f else 82f,
                 useCenter = false,
-                topLeft = topLeft,
+                topLeft = arcTopLeft,
                 size = arcSize,
-                style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round)
+                style = Stroke(width = 2.2.dp.toPx(), cap = StrokeCap.Round)
             )
             drawArc(
-                color = secondaryGlow.copy(alpha = if (status == AssistantStatus.THINKING) 0.85f else 0.30f),
+                color = secondaryGlow.copy(alpha = if (status == AssistantStatus.THINKING) 0.80f else 0.34f),
                 startAngle = orbitAngle + 180f,
-                sweepAngle = if (status == AssistantStatus.THINKING) 90f else 55f,
+                sweepAngle = if (status == AssistantStatus.THINKING) 84f else 56f,
                 useCenter = false,
-                topLeft = topLeft,
+                topLeft = arcTopLeft,
                 size = arcSize,
-                style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round)
+                style = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round)
             )
 
             val rad = Math.toRadians(orbitAngle.toDouble())
             val dotPos = Offset(
-                x = center.x + (outerOrbitRadius * cos(rad)).toFloat(),
-                y = center.y + (outerOrbitRadius * sin(rad)).toFloat()
+                x = center.x + (arcRadius * cos(rad)).toFloat(),
+                y = center.y + (arcRadius * sin(rad)).toFloat()
             )
             drawCircle(
-                color = primaryGlow.copy(alpha = 0.95f),
-                radius = 3.5.dp.toPx(),
+                color = highlightGlow.copy(alpha = 0.28f),
+                radius = 7.dp.toPx(),
+                center = dotPos
+            )
+            drawCircle(
+                color = highlightGlow.copy(alpha = 0.95f),
+                radius = 3.dp.toPx(),
                 center = dotPos
             )
         }
@@ -205,14 +291,22 @@ fun DarkAiOrb(
                     scaleX = scale
                     scaleY = scale
                 }
+                .shadow(
+                    elevation = 22.dp,
+                    shape = CircleShape,
+                    ambientColor = primaryGlow,
+                    spotColor = primaryGlow
+                )
                 .clip(CircleShape)
                 .background(MaterialTheme.colorScheme.background)
                 .border(
                     width = 1.5.dp,
-                    brush = Brush.linearGradient(
+                    brush = Brush.sweepGradient(
                         listOf(
-                            primaryGlow.copy(alpha = 0.78f),
-                            secondaryGlow.copy(alpha = 0.42f)
+                            primaryGlow.copy(alpha = 0.85f),
+                            secondaryGlow.copy(alpha = 0.45f),
+                            highlightGlow.copy(alpha = 0.72f),
+                            primaryGlow.copy(alpha = 0.85f)
                         )
                     ),
                     shape = CircleShape
@@ -230,7 +324,28 @@ fun DarkAiOrb(
                 placeholder = previewPainter,
                 error = previewPainter,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        // Subtle zoom hides dark corner seams inside the circular mask.
+                        scaleX = 1.16f
+                        scaleY = 1.16f
+                    }
+            )
+            // Delicate inner specular rim vignette blending the crystal edge
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.radialGradient(
+                            colorStops = arrayOf(
+                                0.0f to Color.Transparent,
+                                0.72f to Color.Transparent,
+                                0.92f to MaterialTheme.colorScheme.background.copy(alpha = 0.28f),
+                                1.0f to MaterialTheme.colorScheme.background.copy(alpha = 0.58f)
+                            )
+                        )
+                    )
             )
         }
     }

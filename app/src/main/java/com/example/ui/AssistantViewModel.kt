@@ -1,11 +1,16 @@
 package com.example.ui
 
 import android.app.Application
+import android.content.Context
 import android.content.Intent
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.ai.DarkAiRepository
+import com.example.cloud.CloudAccountState
+import com.example.cloud.CloudSyncRepository
+import com.example.cloud.GoogleAuthManager
+import com.example.cloud.GoogleSignInCancelledException
 import com.example.data.AppDatabase
 import com.example.data.CommandRecordEntity
 import com.example.data.PersonaPreferences
@@ -60,6 +65,19 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
     private val skillsEngine = GemeSkillsEngine(application)
     private val dao = AppDatabase.getInstance(application).commandRecordDao()
     private val personaPreferences = PersonaPreferences(application)
+    private val authManager = GoogleAuthManager(application)
+    private val cloudSync = CloudSyncRepository(application)
+
+    val cloudAccount: StateFlow<CloudAccountState> = authManager.accountState
+
+    private val _isSyncingCloud = MutableStateFlow(false)
+    val isSyncingCloud: StateFlow<Boolean> = _isSyncingCloud.asStateFlow()
+
+    private val _cloudStatusMessage = MutableStateFlow<String?>(null)
+    val cloudStatusMessage: StateFlow<String?> = _cloudStatusMessage.asStateFlow()
+
+    private var cloudCommandsJob: Job? = null
+    private var cloudPersonaJob: Job? = null
 
     private val voiceController: VoiceController = VoiceController(
         context = application,
@@ -68,8 +86,9 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
         },
         onSpeechError = { errorMessage ->
             _coreState.update {
+                val keepThinking = activeGenerationJob?.isActive == true
                 it.copy(
-                    status = AssistantStatus.IDLE,
+                    status = if (keepThinking) AssistantStatus.THINKING else AssistantStatus.IDLE,
                     bannerMessage = errorMessage
                 )
             }
@@ -143,6 +162,107 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
                 }
             }
         }
+        viewModelScope.launch {
+            voiceController.ttsUnavailableMessage.collect { msg ->
+                if (!msg.isNullOrBlank()) {
+                    _coreState.update { it.copy(bannerMessage = msg) }
+                }
+            }
+        }
+        val existingAccount = authManager.refreshAccountState()
+        if (existingAccount.isSignedIn && !existingAccount.uid.isNullOrBlank()) {
+            startCloudListeners(existingAccount.uid)
+        }
+    }
+
+    private fun startCloudListeners(userId: String) {
+        stopCloudListeners()
+        cloudCommandsJob = viewModelScope.launch {
+            cloudSync.observeCommands(userId).collect { cloudRecords ->
+                for (record in cloudRecords) {
+                    val exists = dao.countByTimestampAndUserText(record.timestampMs, record.userText)
+                    if (exists == 0) {
+                        dao.insert(record)
+                    }
+                }
+            }
+        }
+        cloudPersonaJob = viewModelScope.launch {
+            cloudSync.observePersona(userId).collect { remoteSettings ->
+                if (remoteSettings != null) {
+                    personaPreferences.applySettings(remoteSettings)
+                }
+            }
+        }
+    }
+
+    private fun stopCloudListeners() {
+        cloudCommandsJob?.cancel()
+        cloudCommandsJob = null
+        cloudPersonaJob?.cancel()
+        cloudPersonaJob = null
+    }
+
+    fun linkGoogleAccount(activityContext: Context, onFeedback: (String) -> Unit) {
+        viewModelScope.launch {
+            val result = authManager.signInWithGoogle(activityContext)
+            result.onSuccess { state ->
+                val uid = state.uid
+                if (!uid.isNullOrBlank()) {
+                    startCloudListeners(uid)
+                    syncCloudNowInternal(onFeedback = { onFeedback("Conta Google vinculada. $it") })
+                }
+            }.onFailure { err ->
+                if (err is GoogleSignInCancelledException) {
+                    return@onFailure
+                }
+                val msg = err.localizedMessage ?: "Falha ao vincular conta Google."
+                _cloudStatusMessage.value = msg
+                onFeedback(msg)
+            }
+        }
+    }
+
+    fun syncCloudNow(onFeedback: (String) -> Unit = {}) {
+        viewModelScope.launch {
+            syncCloudNowInternal(onFeedback)
+        }
+    }
+
+    private suspend fun syncCloudNowInternal(onFeedback: (String) -> Unit) {
+        val account = authManager.refreshAccountState()
+        if (!account.isSignedIn) {
+            onFeedback("Vincule uma conta Google para sincronizar na nuvem.")
+            return
+        }
+        _isSyncingCloud.value = true
+        try {
+            val localRecords = dao.getAllOnce()
+            val pushRes = cloudSync.pushLocalRecords(localRecords)
+            val personaRes = cloudSync.savePersona(personaSettings.value)
+            val msg = if (pushRes.isSuccess && personaRes.isSuccess) {
+                val count = pushRes.getOrDefault(0)
+                "Sincronizado ($count registros e persona salvos)."
+            } else {
+                "Sincronização parcial. Tente novamente com internet estável."
+            }
+            _cloudStatusMessage.value = msg
+            onFeedback(msg)
+        } finally {
+            _isSyncingCloud.value = false
+        }
+    }
+
+    fun unlinkGoogleAccount(onFeedback: (String) -> Unit) {
+        viewModelScope.launch {
+            authManager.signOut(
+                beforeFirebaseSignOut = {
+                    stopCloudListeners()
+                }
+            )
+            _cloudStatusMessage.value = null
+            onFeedback("Conta Google desvinculada. O app continua funcionando localmente.")
+        }
     }
 
     fun updateInputText(text: String) {
@@ -151,6 +271,14 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun clearBanner() {
         _coreState.update { it.copy(bannerMessage = null) }
+    }
+
+    fun dismissLatestExchange() {
+        if (activeGenerationJob?.isActive == true) {
+            activeGenerationJob?.cancel()
+        }
+        voiceController.stopSpeaking()
+        _coreState.update { it.copy(latestExchange = null, status = AssistantStatus.IDLE) }
     }
 
     fun refreshTelemetry() {
@@ -166,12 +294,27 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun stopVoiceOrSpeech() {
-        voiceController.stopListening()
+        voiceController.stopListening(userRequested = true)
         voiceController.stopSpeaking()
         if (activeGenerationJob?.isActive == true) {
             activeGenerationJob?.cancel()
         }
         _coreState.update { it.copy(status = AssistantStatus.IDLE, partialTranscript = "") }
+    }
+
+    fun onAppBackgrounded() {
+        voiceController.stopListening(userRequested = false)
+        voiceController.stopSpeaking()
+        _coreState.update { current ->
+            val nextStatus = if (activeGenerationJob?.isActive == true) {
+                AssistantStatus.THINKING
+            } else if (current.status == AssistantStatus.LISTENING || current.status == AssistantStatus.SPEAKING) {
+                AssistantStatus.IDLE
+            } else {
+                current.status
+            }
+            current.copy(status = nextStatus, partialTranscript = "")
+        }
     }
 
     fun buildFallbackRecognizerIntent(): Intent = voiceController.buildFallbackRecognizerIntent()
@@ -212,7 +355,7 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
         if (cleaned.isEmpty()) return
 
         lastUserCommand = cleaned
-        voiceController.stopListening()
+        voiceController.stopListening(userRequested = false)
         voiceController.stopSpeaking()
         activeGenerationJob?.cancel()
 
@@ -294,20 +437,27 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
                     repeat(2) { conversationHistory.removeAt(0) }
                 }
 
-                val savedId = dao.insert(
-                    CommandRecordEntity(
-                        userText = cleaned,
-                        aiText = reply,
-                        timestampMs = System.currentTimeMillis(),
-                        modality = modality.name,
-                        skillCode = skillResult?.skillCode,
-                        skillLabel = skillResult?.title
-                    )
+                val recordTimestamp = System.currentTimeMillis()
+                val savedEntity = CommandRecordEntity(
+                    userText = cleaned,
+                    aiText = reply,
+                    timestampMs = recordTimestamp,
+                    modality = modality.name,
+                    skillCode = skillResult?.skillCode,
+                    skillLabel = skillResult?.title
                 )
+                val savedId = dao.insert(savedEntity)
 
+                if (cloudAccount.value.isSignedIn) {
+                    viewModelScope.launch {
+                        cloudSync.uploadCommand(savedEntity)
+                    }
+                }
+
+                val canSpeak = settings.autoSpeak && voiceController.ttsUnavailableMessage.value == null
                 _coreState.update { state ->
                     state.copy(
-                        status = if (settings.autoSpeak) AssistantStatus.SPEAKING else AssistantStatus.IDLE,
+                        status = if (canSpeak) AssistantStatus.SPEAKING else AssistantStatus.IDLE,
                         latestExchange = placeholder.copy(
                             id = savedId,
                             aiText = reply,
@@ -336,8 +486,15 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "AI generation failed", e)
-                val msg = e.localizedMessage?.takeIf { it.isNotBlank() }
-                    ?: "Falha ao se comunicar com o serviço Firebase AI Logic."
+                val raw = e.localizedMessage.orEmpty()
+                val lower = raw.lowercase()
+                val msg = when {
+                    "unable to resolve host" in lower || "unknownhost" in lower ||
+                        "network" in lower || "failed to connect" in lower || "no address" in lower ->
+                        "Sem conexão com a internet no momento. Verifique o Wi-Fi ou dados móveis e tente novamente."
+                    raw.isNotBlank() -> raw
+                    else -> "Falha ao se comunicar com o serviço Firebase AI Logic."
+                }
                 _coreState.update { state ->
                     state.copy(
                         status = AssistantStatus.ERROR,
@@ -371,40 +528,73 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun setSarcasmLevel(level: SarcasmLevel) {
-        viewModelScope.launch { personaPreferences.setSarcasmLevel(level) }
+        viewModelScope.launch {
+            personaPreferences.setSarcasmLevel(level)
+            if (cloudAccount.value.isSignedIn) {
+                cloudSync.savePersona(personaSettings.value.copy(sarcasmLevel = level))
+            }
+        }
     }
 
     fun setArchetype(archetype: PersonaArchetype) {
-        viewModelScope.launch { personaPreferences.setArchetype(archetype) }
+        viewModelScope.launch {
+            personaPreferences.setArchetype(archetype)
+            if (cloudAccount.value.isSignedIn) {
+                cloudSync.savePersona(personaSettings.value.copy(archetype = archetype))
+            }
+        }
     }
 
     fun toggleAutoSpeak(enabled: Boolean) {
         viewModelScope.launch {
             personaPreferences.setAutoSpeak(enabled)
             if (!enabled) voiceController.stopSpeaking()
+            if (cloudAccount.value.isSignedIn) {
+                cloudSync.savePersona(personaSettings.value.copy(autoSpeak = enabled))
+            }
         }
     }
 
     fun setVoicePitch(pitch: Float) {
-        viewModelScope.launch { personaPreferences.setVoicePitch(pitch) }
+        viewModelScope.launch {
+            personaPreferences.setVoicePitch(pitch)
+            if (cloudAccount.value.isSignedIn) {
+                cloudSync.savePersona(personaSettings.value.copy(voicePitch = pitch))
+            }
+        }
     }
 
     fun setVoiceRate(rate: Float) {
-        viewModelScope.launch { personaPreferences.setVoiceRate(rate) }
+        viewModelScope.launch {
+            personaPreferences.setVoiceRate(rate)
+            if (cloudAccount.value.isSignedIn) {
+                cloudSync.savePersona(personaSettings.value.copy(voiceRate = rate))
+            }
+        }
     }
 
     fun deleteHistoryRecord(id: Long) {
-        viewModelScope.launch { dao.deleteById(id) }
+        viewModelScope.launch {
+            val target = dao.getById(id)
+            dao.deleteById(id)
+            if (target != null && cloudAccount.value.isSignedIn) {
+                cloudSync.deleteCommand(target.timestampMs, target.userText)
+            }
+        }
     }
 
     fun clearAllHistory() {
         viewModelScope.launch {
             dao.clearAll()
             conversationHistory.clear()
+            if (cloudAccount.value.isSignedIn) {
+                cloudSync.clearAllCommands()
+            }
         }
     }
 
     override fun onCleared() {
+        stopCloudListeners()
         voiceController.release()
         super.onCleared()
     }

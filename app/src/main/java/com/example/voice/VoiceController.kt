@@ -3,6 +3,8 @@ package com.example.voice
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
@@ -22,15 +24,25 @@ class VoiceController(
     private val onFinalSpeech: (String) -> Unit,
     private val onSpeechError: (String) -> Unit
 ) {
+    private val mainHandler = Handler(Looper.getMainLooper())
     private var speechRecognizer: SpeechRecognizer? = null
     private var textToSpeech: TextToSpeech? = null
+    @Volatile
     private var ttsReady: Boolean = false
+    @Volatile
+    private var ttsInitialized: Boolean = false
+    @Volatile
+    private var pendingSpeech: Triple<String, Float, Float>? = null
+    private var suppressErrorCallback: Boolean = false
 
     private val _isListening = MutableStateFlow(false)
     val isListening: StateFlow<Boolean> = _isListening.asStateFlow()
 
     private val _isSpeaking = MutableStateFlow(false)
     val isSpeaking: StateFlow<Boolean> = _isSpeaking.asStateFlow()
+
+    private val _ttsUnavailableMessage = MutableStateFlow<String?>(null)
+    val ttsUnavailableMessage: StateFlow<String?> = _ttsUnavailableMessage.asStateFlow()
 
     private val _partialText = MutableStateFlow("")
     val partialText: StateFlow<String> = _partialText.asStateFlow()
@@ -45,18 +57,33 @@ class VoiceController(
         initTts()
     }
 
+    private fun runOnMain(block: () -> Unit) {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            block()
+        } else {
+            mainHandler.post(block)
+        }
+    }
+
     private fun initTts() {
         runCatching {
             textToSpeech = TextToSpeech(context.applicationContext) { status ->
+                ttsInitialized = true
                 if (status == TextToSpeech.SUCCESS) {
-                    val ptBr = Locale("pt", "BR")
+                    val ptBr = Locale.forLanguageTag("pt-BR")
                     val result = textToSpeech?.setLanguage(ptBr)
                     ttsReady = result != TextToSpeech.LANG_MISSING_DATA &&
                         result != TextToSpeech.LANG_NOT_SUPPORTED
                     if (!ttsReady) {
-                        val fallback = textToSpeech?.setLanguage(Locale("pt"))
+                        val fallback = textToSpeech?.setLanguage(Locale.forLanguageTag("pt"))
                         ttsReady = fallback != TextToSpeech.LANG_MISSING_DATA &&
                             fallback != TextToSpeech.LANG_NOT_SUPPORTED
+                    }
+                    if (!ttsReady) {
+                        _ttsUnavailableMessage.value =
+                            "Síntese de voz em português indisponível neste aparelho. As respostas continuarão em texto."
+                    } else {
+                        _ttsUnavailableMessage.value = null
                     }
                     textToSpeech?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                         override fun onStart(utteranceId: String?) {
@@ -77,13 +104,37 @@ class VoiceController(
                         }
                     })
                     Log.d(TAG, "TTS initialized (ready=$ttsReady)")
+                    val queued = pendingSpeech
+                    pendingSpeech = null
+                    if (ttsReady && queued != null) {
+                        runOnMain {
+                            speakInternal(queued.first, queued.second, queued.third)
+                        }
+                    }
                 } else {
+                    ttsReady = false
+                    pendingSpeech = null
+                    _ttsUnavailableMessage.value =
+                        "Motor de voz indisponível neste dispositivo. As respostas continuarão em texto."
                     Log.w(TAG, "TTS init failed with status $status")
                 }
             }
         }.onFailure { e ->
+            ttsInitialized = true
+            ttsReady = false
+            pendingSpeech = null
+            _ttsUnavailableMessage.value =
+                "Motor de voz indisponível neste dispositivo. As respostas continuarão em texto."
             Log.e(TAG, "Failed to construct TextToSpeech", e)
         }
+    }
+
+    private fun destroyRecognizerOnly() {
+        runCatching {
+            speechRecognizer?.cancel()
+            speechRecognizer?.destroy()
+        }
+        speechRecognizer = null
     }
 
     fun startListening(): Boolean {
@@ -93,12 +144,7 @@ class VoiceController(
         stopSpeaking()
         _partialText.value = ""
         _rmsDb.value = 0f
-
-        if (speechRecognizer == null) {
-            speechRecognizer = SpeechRecognizer.createSpeechRecognizer(context.applicationContext).apply {
-                setRecognitionListener(createListener())
-            }
-        }
+        suppressErrorCallback = false
 
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
@@ -109,40 +155,76 @@ class VoiceController(
         }
 
         return try {
-            speechRecognizer?.startListening(intent)
-            _isListening.value = true
+            runOnMain {
+                // Always start from a clean SpeechRecognizer instance to avoid ERROR_CLIENT (5).
+                destroyRecognizerOnly()
+                val recognizer = SpeechRecognizer.createSpeechRecognizer(context.applicationContext)
+                recognizer.setRecognitionListener(createListener())
+                speechRecognizer = recognizer
+                recognizer.startListening(intent)
+                _isListening.value = true
+            }
             true
         } catch (e: Exception) {
             Log.e(TAG, "startListening failed", e)
             _isListening.value = false
-            onSpeechError("Não foi possível iniciar o microfone.")
+            destroyRecognizerOnly()
+            onSpeechError("Não foi possível iniciar o microfone neste dispositivo.")
             false
         }
     }
 
-    fun stopListening() {
-        runCatching { speechRecognizer?.stopListening() }
+    fun stopListening(userRequested: Boolean = false) {
+        if (!_isListening.value && speechRecognizer == null) {
+            return
+        }
+        suppressErrorCallback = !userRequested
         _isListening.value = false
         _rmsDb.value = 0f
+        _partialText.value = ""
+        runOnMain {
+            runCatching {
+                if (userRequested) {
+                    speechRecognizer?.stopListening()
+                } else {
+                    destroyRecognizerOnly()
+                }
+            }
+        }
     }
 
     fun speak(text: String, pitch: Float, rate: Float) {
-        if (!ttsReady) {
-            Log.w(TAG, "TTS not ready yet")
-            return
-        }
-        val cleanText = text
-            .replace(Regex("[*_`#~]+"), "")
-            .replace(Regex("\\s+"), " ")
-            .trim()
+        val cleanText = sanitizeForSpeech(text)
         if (cleanText.isEmpty()) return
 
+        if (!ttsInitialized) {
+            pendingSpeech = Triple(cleanText, pitch, rate)
+            _isSpeaking.value = true
+            Log.d(TAG, "TTS initializing; queued speech (${cleanText.length} chars)")
+            return
+        }
+        if (!ttsReady) {
+            _isSpeaking.value = false
+            val msg = _ttsUnavailableMessage.value
+                ?: "Síntese de voz em português indisponível neste aparelho."
+            Log.w(TAG, "TTS not ready: $msg")
+            return
+        }
+        runOnMain {
+            speakInternal(cleanText, pitch, rate)
+        }
+    }
+
+    private fun speakInternal(cleanText: String, pitch: Float, rate: Float) {
         runCatching {
             textToSpeech?.setPitch(pitch.coerceIn(0.55f, 1.35f))
             textToSpeech?.setSpeechRate(rate.coerceIn(0.65f, 1.45f))
             val utteranceId = UUID.randomUUID().toString()
             _isSpeaking.value = true
-            textToSpeech?.speak(cleanText, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
+            val speakResult = textToSpeech?.speak(cleanText, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
+            if (speakResult == TextToSpeech.ERROR) {
+                _isSpeaking.value = false
+            }
         }.onFailure { e ->
             Log.e(TAG, "TTS speak failed", e)
             _isSpeaking.value = false
@@ -150,8 +232,20 @@ class VoiceController(
     }
 
     fun stopSpeaking() {
+        pendingSpeech = null
+        if (!_isSpeaking.value) return
         runCatching { textToSpeech?.stop() }
         _isSpeaking.value = false
+    }
+
+    companion object {
+        internal fun sanitizeForSpeech(raw: String): String {
+            return raw
+                .replace(Regex("[*_`#~]+"), "")
+                .replace(Regex("\\[([^\\]]+)]\\([^)]+\\)"), "$1")
+                .replace(Regex("\\s+"), " ")
+                .trim()
+        }
     }
 
     fun buildFallbackRecognizerIntent(): Intent {
@@ -163,11 +257,10 @@ class VoiceController(
     }
 
     fun release() {
-        runCatching {
-            speechRecognizer?.cancel()
-            speechRecognizer?.destroy()
+        suppressErrorCallback = true
+        runOnMain {
+            destroyRecognizerOnly()
         }
-        speechRecognizer = null
         runCatching {
             textToSpeech?.stop()
             textToSpeech?.shutdown()
@@ -198,22 +291,44 @@ class VoiceController(
         }
 
         override fun onError(error: Int) {
+            val wasListening = _isListening.value
+            val shouldSuppress = suppressErrorCallback
+            suppressErrorCallback = false
             _isListening.value = false
             _rmsDb.value = 0f
+
+            if (error == SpeechRecognizer.ERROR_CLIENT || error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) {
+                runOnMain { destroyRecognizerOnly() }
+            }
+
+            if (shouldSuppress || (!wasListening && error == SpeechRecognizer.ERROR_CLIENT)) {
+                Log.d(TAG, "Ignoring benign/cancelled speech error: $error")
+                return
+            }
+
             val msg = when (error) {
                 SpeechRecognizer.ERROR_AUDIO -> "Falha ao capturar o áudio do microfone."
+                SpeechRecognizer.ERROR_CLIENT ->
+                    "Microfone de voz reiniciado. Toque no microfone ou digite seu comando."
                 SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Permissão de microfone negada."
                 SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT ->
                     "Sem rede para transcrever sua voz."
                 SpeechRecognizer.ERROR_NO_MATCH -> "Não entendi o que você murmurou. Tente de novo."
                 SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Silêncio detectado. Quando quiser falar, toque no núcleo."
-                SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "Reconhecedor ocupado. Aguarde um segundo."
-                else -> "Erro no reconhecimento de voz ($error)."
+                SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "Reconhecedor ocupado. Tente novamente em instantes."
+                SpeechRecognizer.ERROR_SERVER, SpeechRecognizer.ERROR_SERVER_DISCONNECTED ->
+                    "Serviço de voz do Android indisponível no momento."
+                SpeechRecognizer.ERROR_TOO_MANY_REQUESTS -> "Muitas tentativas seguidas. Aguarde um segundo."
+                SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED,
+                SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE ->
+                    "Pacote de voz em português indisponível neste aparelho."
+                else -> "Não foi possível usar o microfone agora. Tente digitar seu comando."
             }
             onSpeechError(msg)
         }
 
         override fun onResults(results: Bundle?) {
+            suppressErrorCallback = false
             _isListening.value = false
             _rmsDb.value = 0f
             val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)

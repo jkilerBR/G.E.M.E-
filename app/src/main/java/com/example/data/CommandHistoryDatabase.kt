@@ -27,6 +27,15 @@ interface CommandRecordDao {
     @Query("SELECT * FROM command_records ORDER BY timestampMs DESC LIMIT 200")
     fun observeAll(): Flow<List<CommandRecordEntity>>
 
+    @Query("SELECT * FROM command_records ORDER BY timestampMs DESC LIMIT 200")
+    suspend fun getAllOnce(): List<CommandRecordEntity>
+
+    @Query("SELECT * FROM command_records WHERE id = :id LIMIT 1")
+    suspend fun getById(id: Long): CommandRecordEntity?
+
+    @Query("SELECT COUNT(*) FROM command_records WHERE timestampMs = :timestampMs AND userText = :userText")
+    suspend fun countByTimestampAndUserText(timestampMs: Long, userText: String): Int
+
     @Insert
     suspend fun insert(record: CommandRecordEntity): Long
 

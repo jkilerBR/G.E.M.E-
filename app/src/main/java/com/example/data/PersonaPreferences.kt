@@ -59,4 +59,14 @@ class PersonaPreferences(private val context: Context) {
     suspend fun setVoiceRate(rate: Float) {
         context.personaDataStore.edit { it[Keys.VOICE_RATE] = rate.coerceIn(0.65f, 1.45f) }
     }
+
+    suspend fun applySettings(settings: PersonaSettings) {
+        context.personaDataStore.edit { prefs ->
+            prefs[Keys.SARCASM] = settings.sarcasmLevel.name
+            prefs[Keys.ARCHETYPE] = settings.archetype.name
+            prefs[Keys.AUTO_SPEAK] = settings.autoSpeak
+            prefs[Keys.VOICE_PITCH] = settings.voicePitch.coerceIn(0.55f, 1.35f)
+            prefs[Keys.VOICE_RATE] = settings.voiceRate.coerceIn(0.65f, 1.45f)
+        }
+    }
 }

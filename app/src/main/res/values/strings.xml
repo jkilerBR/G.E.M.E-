@@ -2,7 +2,6 @@
     <string name="app_name">IA das Trevas</string>
     <string name="brand_company">G.E.M.E</string>
     <string name="brand_company_full">Gênese Estratégica de Mentes Eclipsadas</string>
-    <string name="brand_tagline">Protocolo Sombrio Ativo</string>
 
     <string name="nav_core">Núcleo</string>
     <string name="nav_history">Histórico</string>
@@ -29,7 +28,6 @@
     <string name="cd_clear_history">Limpar histórico</string>
 
     <string name="perm_mic_rationale">Permita o microfone para que a IA das Trevas ouça suas súplicas por voz.</string>
-    <string name="perm_mic_action">Permitir microfone</string>
     <string name="voice_not_available">Reconhecimento de voz integrado indisponível neste dispositivo. Use a entrada de texto ou o botão do sistema.</string>
     <string name="voice_copied">Resposta copiada para a área de transferência.</string>
 
@@ -60,4 +58,38 @@
     <string name="skills_torch_label">Lanterna</string>
     <string name="skills_torch_on">Ligada</string>
     <string name="skills_torch_off">Desligada</string>
+
+    <string name="cd_open_overlay">Abrir modo sobreposição</string>
+    <string name="cd_expand_app">Abrir aplicativo completo</string>
+    <string name="cd_close_overlay">Fechar sobreposição</string>
+    <string name="cd_floating_bubble">Botão flutuante da IA das Trevas</string>
+    <string name="overlay_bubble_closed">Bolha flutuante desativada.</string>
+
+    <string name="persona_section_account">Conta Google e Nuvem</string>
+    <string name="account_optional_subtitle">Opcional: vincule para fazer backup do histórico e sincronizar sua persona em outros aparelhos. Sem conta, tudo funciona localmente.</string>
+    <string name="account_link_button">Vincular Conta Google</string>
+    <string name="account_sync_now">Sincronizar agora</string>
+    <string name="account_unlink_button">Desvincular</string>
+    <string name="account_local_badge">MODO LOCAL</string>
+    <string name="account_synced_badge">SINCRONIZADA</string>
+
+    <string name="persona_section_overlay">Atalho e Sobreposição</string>
+    <string name="overlay_toggle_title">Bolha flutuante sobre outros apps</string>
+    <string name="overlay_toggle_desc">Mantém um atalho flutuante da IA das Trevas por cima da tela inicial e de outros aplicativos.</string>
+    <string name="overlay_open_sheet_button">Abrir assistente sobreposto agora</string>
+    <string name="overlay_pin_widget_button">Adicionar barra na tela inicial</string>
+    <string name="overlay_permission_prompt">Permita “Exibir sobre outros apps” nas configurações para ativar a bolha flutuante.</string>
+    <string name="overlay_widget_pin_unsupported">Segure o dedo na tela inicial e escolha o widget “IA das Trevas”.</string>
+
+    <string name="widget_label">IA das Trevas</string>
+    <string name="widget_prompt">Pergunte à IA das Trevas…</string>
+    <string name="widget_subtitle">G.E.M.E • Toque para falar</string>
+    <string name="widget_description">Barra rápida de voz e texto da IA das Trevas na tela inicial</string>
+
+    <string name="shortcut_talk_short">Falar agora</string>
+    <string name="shortcut_talk_long">Falar com a IA das Trevas</string>
+    <string name="shortcut_overlay_short">Sobreposição</string>
+    <string name="shortcut_overlay_long">Abrir assistente sobreposto</string>
+    <string name="shortcut_skills_short">Skills</string>
+    <string name="shortcut_skills_long">Abrir arsenal de skills</string>
 </resources>

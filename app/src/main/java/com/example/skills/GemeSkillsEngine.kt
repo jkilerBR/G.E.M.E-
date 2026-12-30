@@ -8,9 +8,11 @@ import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.net.Uri
 import android.os.BatteryManager
+import android.os.Build
 import android.provider.AlarmClock
 import android.provider.Settings
 import android.util.Log
+import androidx.core.net.toUri
 import com.example.model.DeviceTelemetry
 import com.example.model.SkillCategory
 import com.example.model.SkillDefinition
@@ -47,80 +49,80 @@ class GemeSkillsEngine(private val context: Context) {
     val catalog: List<SkillDefinition> = listOf(
         SkillDefinition(
             id = "torch_toggle",
-            title = "Controle da Lanterna",
-            description = "Liga ou desliga o flash traseiro para espantar a própria escuridão.",
+            title = "Lanterna",
+            description = "Liga ou desliga o flash traseiro do celular.",
             exampleCommand = "Ligar lanterna",
             category = SkillCategory.DEVICE,
             code = "SK-TORCH"
         ),
         SkillDefinition(
             id = "battery_status",
-            title = "Diagnóstico de Energia",
-            description = "Consulta o nível real da bateria e o estado de carregamento.",
+            title = "Energia & Bateria",
+            description = "Consulta o nível real e o carregamento.",
             exampleCommand = "Qual o status da bateria?",
             category = SkillCategory.DEVICE,
             code = "SK-POWER"
         ),
         SkillDefinition(
             id = "time_readout",
-            title = "Cronômetro do Abismo",
-            description = "Informa a hora exata e a data atual com comentário ácido.",
+            title = "Hora & Data",
+            description = "Informa o horário local com tom sarcástico.",
             exampleCommand = "Que horas são agora?",
             category = SkillCategory.DEVICE,
             code = "SK-CLOCK"
         ),
         SkillDefinition(
             id = "set_alarm",
-            title = "Despertador Somente-Quando-Necessário",
-            description = "Cria alarmes ou abre o relógio do Android via comando de voz.",
+            title = "Despertador",
+            description = "Cria alarmes ou abre o relógio por voz.",
             exampleCommand = "Criar alarme às 07:30",
             category = SkillCategory.DEVICE,
             code = "SK-ALARM"
         ),
         SkillDefinition(
             id = "set_timer",
-            title = "Contagem Regressiva",
-            description = "Inicia um timer no sistema Android com duração falada.",
+            title = "Temporizador",
+            description = "Inicia uma contagem regressiva no relógio.",
             exampleCommand = "Iniciar timer de 5 minutos",
             category = SkillCategory.DEVICE,
             code = "SK-TIMER"
         ),
         SkillDefinition(
             id = "open_settings",
-            title = "Configurações do Sistema",
-            description = "Abre diretamente o painel de configurações do Android.",
+            title = "Configurações",
+            description = "Abre o painel de ajustes do Android.",
             exampleCommand = "Abrir configurações",
             category = SkillCategory.DEVICE,
             code = "SK-SYS"
         ),
         SkillDefinition(
             id = "google_assistant",
-            title = "Ponte Google Assistente",
-            description = "Aciona o assistente de voz nativo do Google quando solicitado.",
+            title = "Google Assistente",
+            description = "Aciona o assistente nativo do Google.",
             exampleCommand = "Abrir Google Assistente",
             category = SkillCategory.GOOGLE,
             code = "SK-GAST"
         ),
         SkillDefinition(
             id = "web_search",
-            title = "Pesquisa Web / Google",
-            description = "Dispara uma busca no Google usando o termo ditado.",
-            exampleCommand = "Pesquisar no Google sobre eclipse solar",
+            title = "Pesquisa Google",
+            description = "Busca na web o termo ditado por voz.",
+            exampleCommand = "Pesquisar sobre eclipse solar",
             category = SkillCategory.GOOGLE,
             code = "SK-WEB"
         ),
         SkillDefinition(
             id = "open_maps",
-            title = "Radar de Mapas",
-            description = "Abre o aplicativo de mapas pesquisando um local específico.",
+            title = "Mapas & Locais",
+            description = "Abre um endereço ou região no mapa.",
             exampleCommand = "Abrir mapa de São Paulo",
             category = SkillCategory.GOOGLE,
             code = "SK-MAPS"
         ),
         SkillDefinition(
             id = "identity_intro",
-            title = "Apresentação G.E.M.E",
-            description = "Invoca a apresentação oficial sombria e sarcástica da IA das Trevas.",
+            title = "Apresentação",
+            description = "Invoca a apresentação oficial da IA.",
             exampleCommand = "Quem é você e quem te criou?",
             category = SkillCategory.PERSONA,
             code = "SK-ID"
@@ -128,23 +130,25 @@ class GemeSkillsEngine(private val context: Context) {
         SkillDefinition(
             id = "dark_roast",
             title = "Dose de Sarcasmo",
-            description = "Receba uma alfinetada elegante e teatral sobre o seu dia.",
+            description = "Receba uma ironia rápida sobre o seu dia.",
             exampleCommand = "Me dê uma frase sombria e sarcástica",
             category = SkillCategory.PERSONA,
             code = "SK-ROAST"
         ),
         SkillDefinition(
             id = "evil_plan",
-            title = "Plano Absurdo de Produtividade",
-            description = "Transforma uma tarefa chata em um plano épico digno da G.E.M.E.",
-            exampleCommand = "Crie um plano sombrio para eu estudar hoje",
+            title = "Plano Estratégico",
+            description = "Transforma uma tarefa em um plano épico.",
+            exampleCommand = "Crie um plano sombrio para estudar",
             category = SkillCategory.PERSONA,
             code = "SK-PLAN"
         )
     )
 
     fun readTelemetry(): DeviceTelemetry {
-        val batteryIntent = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        val batteryIntent = runCatching {
+            context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        }.getOrNull()
         val level = batteryIntent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
         val scale = batteryIntent?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
         val pct = if (level >= 0 && scale > 0) (level * 100) / scale else -1
@@ -153,8 +157,9 @@ class GemeSkillsEngine(private val context: Context) {
             status == BatteryManager.BATTERY_STATUS_FULL
 
         val now = Date()
-        val timeFmt = SimpleDateFormat("HH:mm", Locale("pt", "BR"))
-        val dateFmt = SimpleDateFormat("EEEE, d 'de' MMMM", Locale("pt", "BR"))
+        val ptBr = Locale.forLanguageTag("pt-BR")
+        val timeFmt = SimpleDateFormat("HH:mm", ptBr)
+        val dateFmt = SimpleDateFormat("EEEE, d 'de' MMMM", ptBr)
 
         return DeviceTelemetry(
             batteryPercent = pct,
@@ -273,11 +278,16 @@ class GemeSkillsEngine(private val context: Context) {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
                 val formatted = if (seconds >= 60) "${seconds / 60} min" else "$seconds seg"
+                val timerFallback = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    Intent(AlarmClock.ACTION_SHOW_TIMERS)
+                } else {
+                    Intent(AlarmClock.ACTION_SHOW_ALARMS)
+                }.apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
                 launchIntentSafe(
                     intent = intent,
-                    fallbackIntent = Intent(AlarmClock.ACTION_SHOW_TIMERS).apply {
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    },
+                    fallbackIntent = timerFallback,
                     skillCode = "SK-TIMER",
                     title = "Timer: $formatted",
                     okDetail = "Temporizador de $formatted enviado ao relógio do Android.",
@@ -327,7 +337,7 @@ class GemeSkillsEngine(private val context: Context) {
                     }
                     val browserFallback = Intent(
                         Intent.ACTION_VIEW,
-                        Uri.parse("https://www.google.com/search?q=${Uri.encode(query)}")
+                        "https://www.google.com/search?q=${Uri.encode(query)}".toUri()
                     ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
 
                     launchIntentSafe(
@@ -347,9 +357,9 @@ class GemeSkillsEngine(private val context: Context) {
                     .replace(Regex("(?i)onde fica"), "")
                     .trim()
                 val uri = if (locationQuery.isNotBlank()) {
-                    Uri.parse("geo:0,0?q=${Uri.encode(locationQuery)}")
+                    "geo:0,0?q=${Uri.encode(locationQuery)}".toUri()
                 } else {
-                    Uri.parse("geo:0,0?q=Brasil")
+                    "geo:0,0?q=Brasil".toUri()
                 }
                 val mapIntent = Intent(Intent.ACTION_VIEW, uri).apply {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -358,7 +368,7 @@ class GemeSkillsEngine(private val context: Context) {
                     intent = mapIntent,
                     fallbackIntent = Intent(
                         Intent.ACTION_VIEW,
-                        Uri.parse("https://www.google.com/maps/search/?api=1&query=${Uri.encode(locationQuery.ifBlank { "Brasil" })}")
+                        "https://www.google.com/maps/search/?api=1&query=${Uri.encode(locationQuery.ifBlank { "Brasil" })}".toUri()
                     ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) },
                     skillCode = "SK-MAPS",
                     title = "Mapas",

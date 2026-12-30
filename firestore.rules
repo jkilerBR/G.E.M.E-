@@ -1,0 +1,82 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.uid != null && request.auth.uid != '';
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 64 && id.matches('^[a-zA-Z0-9_-]+$');
+    }
+
+    function isValidOptionalString(field, maxLen) {
+      return !(field in request.resource.data)
+        || (request.resource.data[field] is string && request.resource.data[field].size() <= maxLen);
+    }
+
+    function isValidCommandRecord(userId) {
+      let d = request.resource.data;
+      return d.keys().hasAll(['userId', 'userText', 'aiText', 'timestampMs', 'modality', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly(['userId', 'userText', 'aiText', 'timestampMs', 'modality', 'skillCode', 'skillLabel', 'createdAt', 'updatedAt'])
+        && d.userId is string && d.userId == userId
+        && d.userText is string && d.userText.size() >= 1 && d.userText.size() <= 2000
+        && d.aiText is string && d.aiText.size() >= 1 && d.aiText.size() <= 8000
+        && d.timestampMs is int && d.timestampMs > 0 && d.timestampMs <= 4102444800000
+        && d.modality in ['VOICE', 'TEXT', 'SKILL_TAP']
+        && isValidOptionalString('skillCode', 40)
+        && isValidOptionalString('skillLabel', 100)
+        && d.createdAt is timestamp && d.createdAt <= request.time
+        && d.updatedAt is timestamp && d.updatedAt <= request.time;
+    }
+
+    function isValidPersonaConfig(userId) {
+      let d = request.resource.data;
+      return d.keys().hasAll(['userId', 'sarcasmLevel', 'archetype', 'autoSpeak', 'voicePitch', 'voiceRate', 'updatedAt'])
+        && d.keys().hasOnly(['userId', 'sarcasmLevel', 'archetype', 'autoSpeak', 'voicePitch', 'voiceRate', 'updatedAt'])
+        && d.userId is string && d.userId == userId
+        && d.sarcasmLevel in ['MODERATE', 'SHARP', 'SUPREME']
+        && d.archetype in ['ORACLE', 'EXECUTIVE', 'GOTHIC']
+        && d.autoSpeak is bool
+        && (d.voicePitch is int || d.voicePitch is float) && d.voicePitch >= 0.55 && d.voicePitch <= 1.35
+        && (d.voiceRate is int || d.voiceRate is float) && d.voiceRate >= 0.65 && d.voiceRate <= 1.45
+        && d.updatedAt is timestamp && d.updatedAt <= request.time;
+    }
+
+    match /users/{userId}/commands/{commandId} {
+      allow read: if isOwner(userId);
+      allow create: if isOwner(userId)
+        && isValidId(commandId)
+        && isValidCommandRecord(userId);
+      allow update: if isOwner(userId)
+        && isValidId(commandId)
+        && isValidCommandRecord(userId)
+        && request.resource.data.userId == resource.data.userId
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['userText', 'aiText', 'timestampMs', 'modality', 'skillCode', 'skillLabel', 'updatedAt']);
+      allow delete: if isOwner(userId);
+    }
+
+    match /users/{userId}/settings/persona {
+      allow read: if isOwner(userId);
+      allow create: if isOwner(userId)
+        && isValidPersonaConfig(userId);
+      allow update: if isOwner(userId)
+        && isValidPersonaConfig(userId)
+        && request.resource.data.userId == resource.data.userId
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['sarcasmLevel', 'archetype', 'autoSpeak', 'voicePitch', 'voiceRate', 'updatedAt']);
+      allow delete: if isOwner(userId);
+    }
+
+    // Default deny everything else
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

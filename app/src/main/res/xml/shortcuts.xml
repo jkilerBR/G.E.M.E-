@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="shortcut_talk_now"
+        android:enabled="true"
+        android:icon="@drawable/ic_widget_mic"
+        android:shortcutShortLabel="@string/shortcut_talk_short"
+        android:shortcutLongLabel="@string/shortcut_talk_long">
+        <intent
+            android:action="android.intent.action.ASSIST"
+            android:targetClass="com.example.overlay.AssistantOverlayActivity"
+            android:targetPackage="com.aistudio.iadastrevas.gmkxqz">
+            <extra
+                android:name="com.example.overlay.EXTRA_AUTO_LISTEN"
+                android:value="true" />
+        </intent>
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="shortcut_overlay"
+        android:enabled="true"
+        android:icon="@drawable/ic_widget_spark"
+        android:shortcutShortLabel="@string/shortcut_overlay_short"
+        android:shortcutLongLabel="@string/shortcut_overlay_long">
+        <intent
+            android:action="android.intent.action.ASSIST"
+            android:targetClass="com.example.overlay.AssistantOverlayActivity"
+            android:targetPackage="com.aistudio.iadastrevas.gmkxqz">
+            <extra
+                android:name="com.example.overlay.EXTRA_AUTO_LISTEN"
+                android:value="false" />
+        </intent>
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="shortcut_skills"
+        android:enabled="true"
+        android:icon="@drawable/ic_widget_spark"
+        android:shortcutShortLabel="@string/shortcut_skills_short"
+        android:shortcutLongLabel="@string/shortcut_skills_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetClass="com.example.MainActivity"
+            android:targetPackage="com.aistudio.iadastrevas.gmkxqz">
+            <extra
+                android:name="com.example.overlay.EXTRA_INITIAL_TAB"
+                android:value="skills" />
+        </intent>
+    </shortcut>
+</shortcuts>

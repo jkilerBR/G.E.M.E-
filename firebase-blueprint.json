@@ -1,0 +1,97 @@
+{
+  "entities": {
+    "CommandRecord": {
+      "title": "Command Record",
+      "description": "A user command and IA das Trevas response synced optionally to Google account.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID."
+        },
+        "userText": {
+          "type": "string",
+          "description": "Original spoken or typed user command."
+        },
+        "aiText": {
+          "type": "string",
+          "description": "Generated IA das Trevas response."
+        },
+        "timestampMs": {
+          "type": "integer",
+          "description": "Client epoch timestamp in milliseconds when the command occurred."
+        },
+        "modality": {
+          "type": "string",
+          "enum": ["VOICE", "TEXT", "SKILL_TAP"],
+          "description": "Input modality used for the command."
+        },
+        "skillCode": {
+          "type": "string",
+          "description": "Optional executed G.E.M.E skill code."
+        },
+        "skillLabel": {
+          "type": "string",
+          "description": "Optional executed G.E.M.E skill label."
+        },
+        "createdAt": {
+          "type": "timestamp",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "timestamp",
+          "description": "Server last update timestamp."
+        }
+      },
+      "required": ["userId", "userText", "aiText", "timestampMs", "modality", "createdAt", "updatedAt"]
+    },
+    "PersonaConfig": {
+      "title": "Persona Config",
+      "description": "Synced IA das Trevas persona and voice preferences for the user.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID."
+        },
+        "sarcasmLevel": {
+          "type": "string",
+          "enum": ["MODERATE", "SHARP", "SUPREME"],
+          "description": "Configured sarcasm intensity level."
+        },
+        "archetype": {
+          "type": "string",
+          "enum": ["ORACLE", "EXECUTIVE", "GOTHIC"],
+          "description": "Selected G.E.M.E persona archetype."
+        },
+        "autoSpeak": {
+          "type": "boolean",
+          "description": "Whether responses are automatically spoken aloud via TTS."
+        },
+        "voicePitch": {
+          "type": "number",
+          "description": "TTS voice pitch multiplier between 0.55 and 1.35."
+        },
+        "voiceRate": {
+          "type": "number",
+          "description": "TTS speech rate multiplier between 0.65 and 1.45."
+        },
+        "updatedAt": {
+          "type": "timestamp",
+          "description": "Server last update timestamp."
+        }
+      },
+      "required": ["userId", "sarcasmLevel", "archetype", "autoSpeak", "voicePitch", "voiceRate", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/commands/{commandId}": {
+      "schema": { "$ref": "#/entities/CommandRecord" },
+      "description": "Private command history records belonging to a signed-in user."
+    },
+    "/users/{userId}/settings/persona": {
+      "schema": { "$ref": "#/entities/PersonaConfig" },
+      "description": "Private synced persona and voice configuration document for a signed-in user."
+    }
+  }
+}

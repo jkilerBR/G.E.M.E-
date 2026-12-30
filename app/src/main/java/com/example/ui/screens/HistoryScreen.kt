@@ -23,6 +23,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DeleteSweep
@@ -53,6 +54,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -65,6 +68,7 @@ import com.example.model.InputModality
 import com.example.ui.theme.AbyssalCyan
 import com.example.ui.theme.AmethystBright
 import com.example.ui.theme.AmethystContainer
+import com.example.ui.theme.AmethystGlow
 import com.example.ui.theme.AmethystPrimary
 import com.example.ui.theme.CrimsonBright
 import com.example.ui.theme.ObsidianBorder
@@ -85,6 +89,7 @@ private enum class HistoryFilter(val label: String) {
 @Composable
 fun HistoryScreen(
     entries: List<ChatEntry>,
+    isCloudLinked: Boolean,
     onReplaySpeech: (String) -> Unit,
     onDeleteRecord: (Long) -> Unit,
     onClearAll: () -> Unit,
@@ -164,7 +169,15 @@ fun HistoryScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(ObsidianVoid)
+            .background(
+                Brush.verticalGradient(
+                    colorStops = arrayOf(
+                        0.0f to Color(0xFF1A0D2B),
+                        0.28f to Color(0xFF0E0916),
+                        1.0f to ObsidianVoid
+                    )
+                )
+            )
     ) {
         Column(
             modifier = Modifier
@@ -178,7 +191,7 @@ fun HistoryScreen(
                     .fillMaxWidth()
                     .padding(top = 12.dp, bottom = 10.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.Bottom
             ) {
                 Column {
                     Text(
@@ -192,17 +205,63 @@ fun HistoryScreen(
                         color = MaterialTheme.colorScheme.onBackground
                     )
                 }
-                if (entries.isNotEmpty()) {
-                    IconButton(
-                        onClick = { showClearDialog = true },
-                        modifier = Modifier.testTag("clear_history_button")
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(
+                                if (isCloudLinked) AbyssalCyan.copy(alpha = 0.14f) else ObsidianSurfaceHigh
+                            )
+                            .border(
+                                1.dp,
+                                if (isCloudLinked) AbyssalCyan.copy(alpha = 0.40f) else ObsidianBorder,
+                                RoundedCornerShape(10.dp)
+                            )
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.DeleteSweep,
-                            contentDescription = stringResource(R.string.cd_clear_history),
-                            tint = CrimsonBright,
-                            modifier = Modifier.size(24.dp)
+                        Text(
+                            text = if (isCloudLinked) "NUVEM" else "LOCAL",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (isCloudLinked) AbyssalCyan else MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                    }
+                    if (entries.isNotEmpty()) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(AmethystContainer.copy(alpha = 0.7f))
+                                .border(1.dp, AmethystPrimary.copy(alpha = 0.4f), RoundedCornerShape(10.dp))
+                                .padding(horizontal = 10.dp, vertical = 4.dp)
+                        ) {
+                            Text(
+                                text = if (entries.size == 1) "1 registro" else "${entries.size} registros",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = AmethystGlow
+                            )
+                        }
+                        IconButton(
+                            onClick = { showClearDialog = true },
+                            modifier = Modifier.testTag("clear_history_button")
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(ObsidianSurfaceHigh)
+                                    .border(1.dp, CrimsonBright.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.DeleteSweep,
+                                    contentDescription = stringResource(R.string.cd_clear_history),
+                                    tint = CrimsonBright,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -224,13 +283,29 @@ fun HistoryScreen(
                         tint = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 },
+                trailingIcon = {
+                    if (searchQuery.isNotEmpty()) {
+                        IconButton(
+                            onClick = { searchQuery = "" },
+                            modifier = Modifier.testTag("clear_search_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Limpar busca",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                },
                 singleLine = true,
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(18.dp),
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedContainerColor = ObsidianSurface,
                     unfocusedContainerColor = ObsidianSurface,
                     focusedBorderColor = AmethystPrimary,
-                    unfocusedBorderColor = ObsidianBorder
+                    unfocusedBorderColor = ObsidianBorder,
+                    cursorColor = AmethystBright
                 ),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -244,19 +319,26 @@ fun HistoryScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 items(HistoryFilter.entries) { filter ->
+                    val isSelected = activeFilter == filter
                     FilterChip(
-                        selected = activeFilter == filter,
+                        selected = isSelected,
                         onClick = { activeFilter = filter },
-                        label = { Text(filter.label) },
+                        label = {
+                            Text(
+                                text = filter.label,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        },
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = AmethystContainer,
-                            selectedLabelColor = AmethystBright,
+                            selectedLabelColor = AmethystGlow,
                             containerColor = ObsidianSurface,
                             labelColor = MaterialTheme.colorScheme.onSurfaceVariant
                         ),
                         border = FilterChipDefaults.filterChipBorder(
                             enabled = true,
-                            selected = activeFilter == filter,
+                            selected = isSelected,
                             borderColor = ObsidianBorder,
                             selectedBorderColor = AmethystPrimary
                         ),
@@ -276,13 +358,22 @@ fun HistoryScreen(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier.padding(horizontal = 32.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.History,
-                            contentDescription = null,
-                            tint = AmethystPrimary.copy(alpha = 0.65f),
-                            modifier = Modifier.size(56.dp)
-                        )
-                        Spacer(modifier = Modifier.height(14.dp))
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(76.dp)
+                                .clip(RoundedCornerShape(22.dp))
+                                .background(AmethystContainer.copy(alpha = 0.45f))
+                                .border(1.dp, AmethystPrimary.copy(alpha = 0.35f), RoundedCornerShape(22.dp))
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.History,
+                                contentDescription = null,
+                                tint = AmethystBright,
+                                modifier = Modifier.size(38.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(16.dp))
                         Text(
                             text = stringResource(R.string.history_empty_title),
                             style = MaterialTheme.typography.headlineMedium,
@@ -309,9 +400,11 @@ fun HistoryScreen(
                             entry = entry,
                             onReplaySpeech = { onReplaySpeech(entry.aiText) },
                             onCopy = {
-                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                clipboard?.setPrimaryClip(ClipData.newPlainText("IA das Trevas", entry.aiText))
-                                onShowMessage(copiedMsg)
+                                runCatching {
+                                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                    clipboard?.setPrimaryClip(ClipData.newPlainText("IA das Trevas", entry.aiText))
+                                    onShowMessage(copiedMsg)
+                                }
                             },
                             onDelete = { onDeleteRecord(entry.id) }
                         )
@@ -330,7 +423,7 @@ private fun HistoryItemCard(
     onDelete: () -> Unit
 ) {
     val timeText = remember(entry.timestampMs) {
-        SimpleDateFormat("dd/MM HH:mm", Locale("pt", "BR")).format(Date(entry.timestampMs))
+        SimpleDateFormat("dd/MM HH:mm", Locale.forLanguageTag("pt-BR")).format(Date(entry.timestampMs))
     }
     val modalityIcon = when (entry.modality) {
         InputModality.VOICE -> Icons.Rounded.Mic
@@ -339,11 +432,17 @@ private fun HistoryItemCard(
     }
 
     Surface(
-        color = ObsidianSurface,
+        color = ObsidianSurface.copy(alpha = 0.94f),
         shape = RoundedCornerShape(18.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .border(1.dp, ObsidianBorder, RoundedCornerShape(18.dp))
+            .border(
+                width = 1.dp,
+                brush = Brush.linearGradient(
+                    listOf(AmethystPrimary.copy(alpha = 0.35f), ObsidianBorder)
+                ),
+                shape = RoundedCornerShape(18.dp)
+            )
             .testTag("history_item_${entry.id}")
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
@@ -361,7 +460,7 @@ private fun HistoryItemCard(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "${entry.modality.label} • $timeText",
+                        text = "${entry.modality.label}  •  $timeText",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -371,7 +470,8 @@ private fun HistoryItemCard(
                         modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))
                             .background(AbyssalCyan.copy(alpha = 0.14f))
-                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                            .border(1.dp, AbyssalCyan.copy(alpha = 0.30f), RoundedCornerShape(6.dp))
+                            .padding(horizontal = 7.dp, vertical = 2.dp)
                     ) {
                         Text(
                             text = entry.skillCode,
@@ -395,10 +495,16 @@ private fun HistoryItemCard(
                 color = MaterialTheme.colorScheme.onSurface
             )
 
-            Row(
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 4.dp),
+                    .padding(top = 10.dp, bottom = 2.dp)
+                    .height(1.dp)
+                    .background(ObsidianBorder)
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.End
             ) {
                 IconButton(
