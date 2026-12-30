@@ -601,7 +601,7 @@ private fun ResponseCard(
                     modifier = Modifier.weight(1f, fill = false)
                 )
                 Spacer(modifier = Modifier.weight(1f))
-                if (!entry.skillCode.isNullOrBlank()) {
+                if (!entry.skillLabel.isNullOrBlank()) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
@@ -612,11 +612,27 @@ private fun ResponseCard(
                             .padding(horizontal = 8.dp, vertical = 2.dp)
                     ) {
                         Text(
-                            text = "${entry.skillCode} • ${entry.skillLabel.orEmpty()}",
+                            text = entry.skillLabel,
                             style = MaterialTheme.typography.labelSmall,
                             color = AbyssalCyan,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                } else if (!entry.isStreaming && !entry.isError && entry.totalResponseMs != null) {
+                    val latencyLabel = com.example.ai.DarkAiRepository.formatLatency(entry.totalResponseMs)
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(AmethystContainer.copy(alpha = 0.55f))
+                            .border(1.dp, AmethystPrimary.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
+                            .padding(horizontal = 8.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = latencyLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = AmethystGlow,
+                            maxLines = 1
                         )
                     }
                 }

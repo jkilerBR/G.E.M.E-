@@ -1,11 +1,12 @@
 <resources>
     <string name="app_name">IA das Trevas</string>
-    <string name="brand_company">G.E.M.E</string>
+    <string name="brand_company">GEME</string>
     <string name="brand_company_full">Gênese Estratégica de Mentes Eclipsadas</string>
 
     <string name="nav_core">Núcleo</string>
     <string name="nav_history">Histórico</string>
     <string name="nav_skills">Skills</string>
+    <string name="nav_image">Imagem</string>
     <string name="nav_persona">Persona</string>
 
     <string name="status_idle">AGUARDANDO</string>
@@ -15,7 +16,7 @@
     <string name="status_error">FALHA</string>
 
     <string name="orb_content_description">Núcleo da IA das Trevas. Toque para falar.</string>
-    <string name="geme_emblem_content_description">Emblema corporativo da G.E.M.E</string>
+    <string name="geme_emblem_content_description">Emblema corporativo da GEME</string>
     <string name="hint_command_input">Digite ou fale um comando…</string>
     <string name="cd_send_command">Enviar comando</string>
     <string name="cd_voice_mic">Ativar reconhecimento de voz</string>
@@ -33,7 +34,7 @@
 
     <string name="history_search_hint">Buscar comandos ou respostas…</string>
     <string name="history_empty_title">Silêncio no abismo</string>
-    <string name="history_empty_subtitle">Seus comandos de voz e as respostas sarcásticas da G.E.M.E aparecerão aqui.</string>
+    <string name="history_empty_subtitle">Seus comandos de voz e as respostas sarcásticas da GEME aparecerão aqui.</string>
     <string name="history_clear_title">Apagar registros?</string>
     <string name="history_clear_body">Todo o histórico local de comandos e respostas será permanentemente apagado.</string>
     <string name="action_cancel">Cancelar</string>
@@ -43,13 +44,13 @@
     <string name="action_test_voice">Testar Voz</string>
 
     <string name="persona_section_sarcasm">Nível de Sarcasmo</string>
-    <string name="persona_section_archetype">Arquétipo G.E.M.E</string>
+    <string name="persona_section_archetype">Arquétipo GEME</string>
     <string name="persona_section_voice">Síntese de Voz</string>
     <string name="persona_auto_speak">Responder em voz alta automaticamente</string>
     <string name="persona_pitch_label">Tom da voz</string>
     <string name="persona_rate_label">Velocidade da fala</string>
-    <string name="persona_about_title">Divisão Neural G.E.M.E</string>
-    <string name="persona_about_body">A IA das Trevas é a unidade de assistência sarcástica da G.E.M.E, impulsionada por Firebase AI Logic (Gemini) com reconhecimento de voz local e execução de comandos Android.</string>
+    <string name="persona_about_title">Divisão Neural GEME</string>
+    <string name="persona_about_body">A IA das Trevas é a unidade de assistência sarcástica da GEME, impulsionada por Firebase AI Logic (Gemini) com reconhecimento de voz local e execução de comandos Android.</string>
     <string name="persona_engine_label">Motor de IA: Gemini via Firebase AI Logic</string>
 
     <string name="skills_telemetry_title">Telemetria do Dispositivo</string>
@@ -83,7 +84,7 @@
 
     <string name="widget_label">IA das Trevas</string>
     <string name="widget_prompt">Pergunte à IA das Trevas…</string>
-    <string name="widget_subtitle">G.E.M.E • Toque para falar</string>
+    <string name="widget_subtitle">GEME • Toque para falar</string>
     <string name="widget_description">Barra rápida de voz e texto da IA das Trevas na tela inicial</string>
 
     <string name="shortcut_talk_short">Falar agora</string>
@@ -92,4 +93,30 @@
     <string name="shortcut_overlay_long">Abrir assistente sobreposto</string>
     <string name="shortcut_skills_short">Skills</string>
     <string name="shortcut_skills_long">Abrir arsenal de skills</string>
+
+    <string name="image_studio_overline">ESTÚDIO NANO BANANA</string>
+    <string name="image_studio_title">Gerar Imagem</string>
+    <string name="image_studio_prompt_hint">Descreva a imagem que a GEME deve criar…</string>
+    <string name="image_studio_generate_cta">Gerar com Nano Banana</string>
+    <string name="image_studio_generating">Sintetizando imagem com Gemini Nano Banana (pode levar 30–60s)…</string>
+    <string name="image_studio_idle_title">Canvas do Abismo</string>
+    <string name="image_studio_idle_body">Descreva uma cena ou escolha uma sugestão abaixo para gerar uma imagem real com Gemini Nano Banana.</string>
+    <string name="image_studio_pick_photo">Editar foto da galeria</string>
+    <string name="image_studio_clear_photo">Remover foto</string>
+    <string name="image_studio_save">Salvar</string>
+    <string name="image_studio_share">Compartilhar</string>
+    <string name="image_studio_saved">Imagem salva na galeria.</string>
+    <string name="image_studio_save_error">Não foi possível salvar a imagem agora.</string>
+    <string name="image_studio_generated_cd">Imagem gerada pelo Gemini Nano Banana</string>
+    <string name="image_studio_ref_cd">Imagem de referência selecionada</string>
+    <string name="image_studio_recent_label">GERADAS NESTA SESSÃO</string>
+    <string name="cd_open_image_studio">Abrir gerador de imagens</string>
+
+    <string name="persona_section_updates">Atualizações (GitHub)</string>
+    <string name="updates_description">Consulta o repositório oficial jkilerBR/G.E.M.E- por novas releases ou commits enviados e abre o link seguro no navegador.</string>
+    <string name="updates_check_button">Verificar atualizações</string>
+    <string name="updates_checking">Consultando GitHub…</string>
+    <string name="updates_open_github">Abrir atualização no GitHub</string>
+    <string name="updates_open_repo">Ver repositório</string>
+    <string name="updates_policy_note">Por segurança do Android e política da Play Store, o app não baixa nem instala APKs em segundo plano — a atualização é aberta no navegador.</string>
 </resources>

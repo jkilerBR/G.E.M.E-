@@ -53,7 +53,7 @@ class GemeSkillsEngine(private val context: Context) {
             description = "Liga ou desliga o flash traseiro do celular.",
             exampleCommand = "Ligar lanterna",
             category = SkillCategory.DEVICE,
-            code = "SK-TORCH"
+            code = ""
         ),
         SkillDefinition(
             id = "battery_status",
@@ -61,7 +61,7 @@ class GemeSkillsEngine(private val context: Context) {
             description = "Consulta o nível real e o carregamento.",
             exampleCommand = "Qual o status da bateria?",
             category = SkillCategory.DEVICE,
-            code = "SK-POWER"
+            code = ""
         ),
         SkillDefinition(
             id = "time_readout",
@@ -69,7 +69,7 @@ class GemeSkillsEngine(private val context: Context) {
             description = "Informa o horário local com tom sarcástico.",
             exampleCommand = "Que horas são agora?",
             category = SkillCategory.DEVICE,
-            code = "SK-CLOCK"
+            code = ""
         ),
         SkillDefinition(
             id = "set_alarm",
@@ -77,7 +77,7 @@ class GemeSkillsEngine(private val context: Context) {
             description = "Cria alarmes ou abre o relógio por voz.",
             exampleCommand = "Criar alarme às 07:30",
             category = SkillCategory.DEVICE,
-            code = "SK-ALARM"
+            code = ""
         ),
         SkillDefinition(
             id = "set_timer",
@@ -85,7 +85,7 @@ class GemeSkillsEngine(private val context: Context) {
             description = "Inicia uma contagem regressiva no relógio.",
             exampleCommand = "Iniciar timer de 5 minutos",
             category = SkillCategory.DEVICE,
-            code = "SK-TIMER"
+            code = ""
         ),
         SkillDefinition(
             id = "open_settings",
@@ -93,7 +93,7 @@ class GemeSkillsEngine(private val context: Context) {
             description = "Abre o painel de ajustes do Android.",
             exampleCommand = "Abrir configurações",
             category = SkillCategory.DEVICE,
-            code = "SK-SYS"
+            code = ""
         ),
         SkillDefinition(
             id = "google_assistant",
@@ -101,7 +101,7 @@ class GemeSkillsEngine(private val context: Context) {
             description = "Aciona o assistente nativo do Google.",
             exampleCommand = "Abrir Google Assistente",
             category = SkillCategory.GOOGLE,
-            code = "SK-GAST"
+            code = ""
         ),
         SkillDefinition(
             id = "web_search",
@@ -109,7 +109,7 @@ class GemeSkillsEngine(private val context: Context) {
             description = "Busca na web o termo ditado por voz.",
             exampleCommand = "Pesquisar sobre eclipse solar",
             category = SkillCategory.GOOGLE,
-            code = "SK-WEB"
+            code = ""
         ),
         SkillDefinition(
             id = "open_maps",
@@ -117,7 +117,7 @@ class GemeSkillsEngine(private val context: Context) {
             description = "Abre um endereço ou região no mapa.",
             exampleCommand = "Abrir mapa de São Paulo",
             category = SkillCategory.GOOGLE,
-            code = "SK-MAPS"
+            code = ""
         ),
         SkillDefinition(
             id = "identity_intro",
@@ -125,7 +125,7 @@ class GemeSkillsEngine(private val context: Context) {
             description = "Invoca a apresentação oficial da IA.",
             exampleCommand = "Quem é você e quem te criou?",
             category = SkillCategory.PERSONA,
-            code = "SK-ID"
+            code = ""
         ),
         SkillDefinition(
             id = "dark_roast",
@@ -133,7 +133,7 @@ class GemeSkillsEngine(private val context: Context) {
             description = "Receba uma ironia rápida sobre o seu dia.",
             exampleCommand = "Me dê uma frase sombria e sarcástica",
             category = SkillCategory.PERSONA,
-            code = "SK-ROAST"
+            code = ""
         ),
         SkillDefinition(
             id = "evil_plan",
@@ -141,7 +141,15 @@ class GemeSkillsEngine(private val context: Context) {
             description = "Transforma uma tarefa em um plano épico.",
             exampleCommand = "Crie um plano sombrio para estudar",
             category = SkillCategory.PERSONA,
-            code = "SK-PLAN"
+            code = ""
+        ),
+        SkillDefinition(
+            id = "generate_image",
+            title = "Gerar Imagem",
+            description = "Cria artes com Gemini Nano Banana.",
+            exampleCommand = "Gerar imagem de um castelo sombrio roxo",
+            category = SkillCategory.GOOGLE,
+            code = ""
         )
     )
 
@@ -273,7 +281,7 @@ class GemeSkillsEngine(private val context: Context) {
                 val seconds = parseDurationSeconds(normalized) ?: 300
                 val intent = Intent(AlarmClock.ACTION_SET_TIMER).apply {
                     putExtra(AlarmClock.EXTRA_LENGTH, seconds)
-                    putExtra(AlarmClock.EXTRA_MESSAGE, "Timer G.E.M.E")
+                    putExtra(AlarmClock.EXTRA_MESSAGE, "Timer GEME")
                     putExtra(AlarmClock.EXTRA_SKIP_UI, false)
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
@@ -381,7 +389,7 @@ class GemeSkillsEngine(private val context: Context) {
                 normalized.contains("se apresent") || normalized.contains("qual o seu nome") -> {
                 SkillExecutionResult(
                     skillCode = "SK-ID",
-                    title = "Identidade G.E.M.E",
+                    title = "Identidade GEME",
                     detail = "Protocolo de apresentação oficial ativado.",
                     succeeded = true
                 )
@@ -400,7 +408,7 @@ class GemeSkillsEngine(private val context: Context) {
                 SkillExecutionResult(
                     skillCode = "SK-PLAN",
                     title = "Estratégia Sombria",
-                    detail = "Diretrizes da G.E.M.E em geração.",
+                    detail = "Diretrizes da GEME em geração.",
                     succeeded = true
                 )
             }
@@ -476,5 +484,28 @@ class GemeSkillsEngine(private val context: Context) {
         val stripped = Normalizer.normalize(input, Normalizer.Form.NFD)
             .replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "")
         return stripped.lowercase(Locale.ROOT).trim()
+    }
+
+    companion object {
+        private val IMAGE_TRIGGER_REGEX = Regex(
+            "(?i)^(?:por\\s+favor\\s+)?(?:gerar?|cri(?:ar?|e)|faz(?:er)?|faca|desenh(?:ar?|e)|ilustr(?:ar?|e)|produz(?:ir?|a))\\s+(?:uma?\\s+)?(?:imagem|foto|arte|ilustracao|ilustração|desenho)(?:\\s+(?:de|da|do|dos|das|sobre|com))?\\s*(.*)$"
+        )
+        private val DRAW_SHORT_REGEX = Regex(
+            "(?i)^(?:desenh(?:ar?|e)|ilustr(?:ar?|e))\\s+(.+)$"
+        )
+
+        fun extractImagePrompt(rawInput: String): String? {
+            val trimmed = rawInput.trim()
+            if (trimmed.isEmpty()) return null
+            val match = IMAGE_TRIGGER_REGEX.find(trimmed)
+            if (match != null) {
+                return match.groupValues[1].trim().ifBlank { trimmed }
+            }
+            val drawMatch = DRAW_SHORT_REGEX.find(trimmed)
+            if (drawMatch != null) {
+                return drawMatch.groupValues[1].trim()
+            }
+            return null
+        }
     }
 }

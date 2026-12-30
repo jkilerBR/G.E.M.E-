@@ -24,10 +24,12 @@ import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -60,7 +62,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.R
+import com.example.cloud.AppUpdateUiState
 import com.example.cloud.CloudAccountState
+import com.example.cloud.GITHUB_REPO_URL
 import com.example.model.PersonaArchetype
 import com.example.model.PersonaSettings
 import com.example.model.SarcasmLevel
@@ -97,6 +101,10 @@ fun PersonaScreen(
     onToggleFloatingBubble: (Boolean) -> Unit,
     onOpenOverlayNow: () -> Unit,
     onPinHomeWidget: () -> Unit,
+    currentVersionName: String,
+    updateState: AppUpdateUiState,
+    onCheckUpdates: () -> Unit,
+    onOpenUpdateUrl: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val emblemPreview = if (LocalInspectionMode.current) {
@@ -142,7 +150,7 @@ fun PersonaScreen(
                 }
             }
 
-            // Unified G.E.M.E Identity + Engine Card
+            // Unified GEME Identity + Engine Card
             item {
                 Surface(
                     color = ObsidianSurface.copy(alpha = 0.94f),
@@ -535,6 +543,16 @@ fun PersonaScreen(
                 }
             }
 
+            // GitHub App Updates Card (Play-policy compliant external link)
+            item {
+                AppUpdatesCard(
+                    currentVersionName = currentVersionName,
+                    updateState = updateState,
+                    onCheckUpdates = onCheckUpdates,
+                    onOpenUrl = onOpenUpdateUrl
+                )
+            }
+
             item {
                 Spacer(modifier = Modifier.height(6.dp))
             }
@@ -872,6 +890,243 @@ private fun OverlayShortcutCard(
                     color = AbyssalCyan
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun AppUpdatesCard(
+    currentVersionName: String,
+    updateState: AppUpdateUiState,
+    onCheckUpdates: () -> Unit,
+    onOpenUrl: (String) -> Unit
+) {
+    val isChecking = updateState is AppUpdateUiState.Checking
+    val badgeText = when (updateState) {
+        is AppUpdateUiState.UpdateAvailable -> "NOVA"
+        is AppUpdateUiState.UpToDate -> "ATUAL"
+        else -> "v$currentVersionName"
+    }
+    val badgeColor = when (updateState) {
+        is AppUpdateUiState.UpdateAvailable -> AbyssalCyan
+        is AppUpdateUiState.UpToDate -> EmeraldOnline
+        is AppUpdateUiState.Error -> CrimsonBright
+        else -> AmethystGlow
+    }
+
+    Surface(
+        color = ObsidianSurface.copy(alpha = 0.94f),
+        shape = RoundedCornerShape(22.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(
+                width = 1.dp,
+                color = if (updateState is AppUpdateUiState.UpdateAvailable) {
+                    AbyssalCyan.copy(alpha = 0.55f)
+                } else {
+                    ObsidianBorder
+                },
+                shape = RoundedCornerShape(22.dp)
+            )
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(30.dp)
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(AbyssalCyan.copy(alpha = 0.14f))
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.SystemUpdate,
+                            contentDescription = null,
+                            tint = AbyssalCyan,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    Text(
+                        text = stringResource(R.string.persona_section_updates),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(badgeColor.copy(alpha = 0.14f))
+                        .border(1.dp, badgeColor.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
+                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        text = badgeText,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = badgeColor,
+                        maxLines = 1
+                    )
+                }
+            }
+
+            Text(
+                text = stringResource(R.string.updates_description),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            when (updateState) {
+                is AppUpdateUiState.UpdateAvailable -> {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(ObsidianSurfaceHigh)
+                            .border(1.dp, AbyssalCyan.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = "${updateState.title} (${updateState.latestVersion})",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = AbyssalCyan
+                        )
+                        if (updateState.publishedDate.isNotBlank()) {
+                            Text(
+                                text = "Publicado em ${updateState.publishedDate}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Text(
+                            text = updateState.notes,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                    Button(
+                        onClick = { onOpenUrl(updateState.downloadOrPageUrl) },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = AbyssalCyan.copy(alpha = 0.18f),
+                            contentColor = AbyssalCyan
+                        ),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .border(1.dp, AbyssalCyan.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
+                            .testTag("open_update_github_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(stringResource(R.string.updates_open_github))
+                    }
+                }
+
+                is AppUpdateUiState.UpToDate -> {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(ObsidianSurfaceHigh)
+                            .border(1.dp, EmeraldOnline.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = "Versão instalada: v${updateState.currentVersion} • ${updateState.latestRefLabel}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = EmeraldOnline
+                        )
+                        Text(
+                            text = updateState.summary,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+
+                is AppUpdateUiState.Error -> {
+                    Text(
+                        text = updateState.message,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = CrimsonBright
+                    )
+                }
+
+                else -> Unit
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Button(
+                    onClick = onCheckUpdates,
+                    enabled = !isChecking,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = AmethystContainer,
+                        contentColor = AmethystGlow
+                    ),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .border(1.dp, AmethystPrimary.copy(alpha = 0.5f), RoundedCornerShape(14.dp))
+                        .testTag("check_updates_button")
+                ) {
+                    if (isChecking) {
+                        CircularProgressIndicator(
+                            color = AmethystGlow,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(stringResource(R.string.updates_checking), maxLines = 1)
+                    } else {
+                        Icon(
+                            imageVector = Icons.Rounded.Sync,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(stringResource(R.string.updates_check_button), maxLines = 1)
+                    }
+                }
+                OutlinedButton(
+                    onClick = { onOpenUrl(GITHUB_REPO_URL) },
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("open_github_repo_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                        contentDescription = stringResource(R.string.updates_open_repo),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+
+            Text(
+                text = stringResource(R.string.updates_policy_note),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
+            )
         }
     }
 }

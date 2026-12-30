@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Activity
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -32,10 +33,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -52,6 +55,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -65,17 +69,21 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.BuildConfig
 import com.example.ai.configureAppCheck
+import com.example.cloud.GitHubUpdateChecker
 import com.example.model.InputModality
 import com.example.overlay.OverlayUtils
 import com.example.ui.AssistantViewModel
 import com.example.ui.screens.CoreScreen
 import com.example.ui.screens.HistoryScreen
+import com.example.ui.screens.ImageGenScreen
 import com.example.ui.screens.PersonaScreen
 import com.example.ui.screens.SkillsScreen
 import com.example.widget.DarkAssistantWidgetProvider
@@ -98,6 +106,7 @@ private enum class AppDestination(
     CORE("core", R.string.nav_core, Icons.Rounded.GraphicEq, Icons.Outlined.GraphicEq),
     HISTORY("history", R.string.nav_history, Icons.Rounded.History, Icons.Outlined.History),
     SKILLS("skills", R.string.nav_skills, Icons.Rounded.AutoAwesome, Icons.Outlined.AutoAwesome),
+    IMAGE("image", R.string.nav_image, Icons.Rounded.Image, Icons.Outlined.Image),
     PERSONA("persona", R.string.nav_persona, Icons.Rounded.Tune, Icons.Outlined.Tune)
 }
 
@@ -139,16 +148,26 @@ private fun DarkAssistantApp(
     val widgetPinFallbackMsg = stringResource(R.string.overlay_widget_pin_unsupported)
 
     val coreState by viewModel.coreState.collectAsStateWithLifecycle()
+    val imageStudioState by viewModel.imageStudioState.collectAsStateWithLifecycle()
+    val pendingImageNav by viewModel.pendingImageNavigation.collectAsStateWithLifecycle()
     val personaSettings by viewModel.personaSettings.collectAsStateWithLifecycle()
     val historyEntries by viewModel.historyEntries.collectAsStateWithLifecycle()
     val cloudAccount by viewModel.cloudAccount.collectAsStateWithLifecycle()
     val isSyncingCloud by viewModel.isSyncingCloud.collectAsStateWithLifecycle()
+    val updateState by viewModel.updateState.collectAsStateWithLifecycle()
     val isBubbleActive by OverlayUtils.isBubbleActive.collectAsStateWithLifecycle()
 
     val startDest = remember(initialRoute) {
         AppDestination.entries.find { it.route == initialRoute } ?: AppDestination.CORE
     }
     var currentDestination by rememberSaveable { mutableStateOf(startDest) }
+
+    LaunchedEffect(pendingImageNav) {
+        if (pendingImageNav) {
+            currentDestination = AppDestination.IMAGE
+            viewModel.consumeImageNavigation()
+        }
+    }
     var hasMicPermission by remember {
         mutableStateOf(
             ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
@@ -392,9 +411,23 @@ private fun DarkAssistantApp(
                             onRefreshTelemetry = viewModel::refreshTelemetry,
                             onToggleTorch = viewModel::toggleTorchDirect,
                             onExecuteSkill = { skill ->
-                                currentDestination = AppDestination.CORE
+                                if (skill.id == "generate_image") {
+                                    currentDestination = AppDestination.IMAGE
+                                } else {
+                                    currentDestination = AppDestination.CORE
+                                }
                                 viewModel.executeSkillFromCatalog(skill)
                             }
+                        )
+
+                        AppDestination.IMAGE -> ImageGenScreen(
+                            state = imageStudioState,
+                            onPromptChange = viewModel::updateImagePrompt,
+                            onSelectAspect = viewModel::selectImageAspect,
+                            onReferenceImagePicked = viewModel::setReferenceImage,
+                            onGenerateClick = { viewModel.generateImageWithNanoBanana() },
+                            onSelectRecent = viewModel::selectRecentImage,
+                            onShowMessage = showMessage
                         )
 
                         AppDestination.PERSONA -> PersonaScreen(
@@ -450,6 +483,25 @@ private fun DarkAssistantApp(
                                 }
                                 if (!pinned) {
                                     showMessage(widgetPinFallbackMsg)
+                                }
+                            },
+                            currentVersionName = BuildConfig.VERSION_NAME,
+                            updateState = updateState,
+                            onCheckUpdates = {
+                                viewModel.checkForUpdates(onFeedback = showMessage)
+                            },
+                            onOpenUpdateUrl = { url ->
+                                if (GitHubUpdateChecker.isSafeGitHubUrl(url)) {
+                                    runCatching {
+                                        val intent = Intent(Intent.ACTION_VIEW, url.toUri()).apply {
+                                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        }
+                                        context.startActivity(intent)
+                                    }.onFailure {
+                                        showMessage("Não foi possível abrir o navegador para o GitHub.")
+                                    }
+                                } else {
+                                    showMessage("Link de atualização inválido.")
                                 }
                             }
                         )

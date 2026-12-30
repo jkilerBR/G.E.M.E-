@@ -6,9 +6,13 @@ import android.content.Intent
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import android.graphics.Bitmap
+import com.example.BuildConfig
 import com.example.ai.DarkAiRepository
+import com.example.cloud.AppUpdateUiState
 import com.example.cloud.CloudAccountState
 import com.example.cloud.CloudSyncRepository
+import com.example.cloud.GitHubUpdateChecker
 import com.example.cloud.GoogleAuthManager
 import com.example.cloud.GoogleSignInCancelledException
 import com.example.data.AppDatabase
@@ -17,6 +21,7 @@ import com.example.data.PersonaPreferences
 import com.example.model.AssistantStatus
 import com.example.model.ChatEntry
 import com.example.model.DeviceTelemetry
+import com.example.model.ImageAspectOption
 import com.example.model.InputModality
 import com.example.model.PersonaArchetype
 import com.example.model.PersonaSettings
@@ -25,6 +30,7 @@ import com.example.model.SkillDefinition
 import com.example.skills.GemeSkillsEngine
 import com.example.voice.VoiceController
 import com.google.firebase.ai.type.Content
+import com.google.firebase.ai.type.QuotaExceededException
 import com.google.firebase.ai.type.content
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -34,6 +40,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -59,6 +66,30 @@ data class CoreUiState(
     )
 )
 
+data class GeneratedImageItem(
+    val id: Long,
+    val prompt: String,
+    val aspect: ImageAspectOption,
+    val bitmap: Bitmap,
+    val elapsedMs: Long,
+    val modelUsed: String
+)
+
+sealed interface ImageGenUiState {
+    data object Idle : ImageGenUiState
+    data class Loading(val prompt: String, val startedAtMs: Long) : ImageGenUiState
+    data class Success(val item: GeneratedImageItem) : ImageGenUiState
+    data class Error(val message: String, val prompt: String) : ImageGenUiState
+}
+
+data class ImageStudioState(
+    val prompt: String = "",
+    val aspect: ImageAspectOption = ImageAspectOption.SQUARE,
+    val referenceBitmap: Bitmap? = null,
+    val uiState: ImageGenUiState = ImageGenUiState.Idle,
+    val recentImages: List<GeneratedImageItem> = emptyList()
+)
+
 class AssistantViewModel(application: Application) : AndroidViewModel(application) {
 
     private val aiRepository = DarkAiRepository()
@@ -67,8 +98,12 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
     private val personaPreferences = PersonaPreferences(application)
     private val authManager = GoogleAuthManager(application)
     private val cloudSync = CloudSyncRepository(application)
+    private val updateChecker = GitHubUpdateChecker()
 
     val cloudAccount: StateFlow<CloudAccountState> = authManager.accountState
+
+    private val _updateState = MutableStateFlow<AppUpdateUiState>(AppUpdateUiState.Idle)
+    val updateState: StateFlow<AppUpdateUiState> = _updateState.asStateFlow()
 
     private val _isSyncingCloud = MutableStateFlow(false)
     val isSyncingCloud: StateFlow<Boolean> = _isSyncingCloud.asStateFlow()
@@ -103,6 +138,14 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
     )
     val coreState: StateFlow<CoreUiState> = _coreState.asStateFlow()
 
+    private val _imageStudioState = MutableStateFlow(ImageStudioState())
+    val imageStudioState: StateFlow<ImageStudioState> = _imageStudioState.asStateFlow()
+
+    private val _pendingImageNavigation = MutableStateFlow(false)
+    val pendingImageNavigation: StateFlow<Boolean> = _pendingImageNavigation.asStateFlow()
+
+    private var activeImageJob: Job? = null
+
     val personaSettings: StateFlow<PersonaSettings> = personaPreferences.settingsFlow
         .stateIn(
             scope = viewModelScope,
@@ -119,7 +162,7 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
                     aiText = row.aiText,
                     timestampMs = row.timestampMs,
                     modality = InputModality.entries.find { it.name == row.modality } ?: InputModality.TEXT,
-                    skillCode = row.skillCode,
+                    skillCode = null,
                     skillLabel = row.skillLabel
                 )
             }
@@ -341,7 +384,100 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
                 InputModality.SKILL_TAP
             )
             "google_assistant" -> sendCommand("Abrir Google Assistente", InputModality.SKILL_TAP)
+            "generate_image" -> {
+                _pendingImageNavigation.value = true
+                updateImagePrompt("Um castelo gótico futurista iluminado por néon roxo e névoa obsidiana")
+            }
             else -> sendCommand(skill.exampleCommand, InputModality.SKILL_TAP)
+        }
+    }
+
+    fun consumeImageNavigation() {
+        _pendingImageNavigation.value = false
+    }
+
+    fun updateImagePrompt(prompt: String) {
+        _imageStudioState.update { it.copy(prompt = prompt) }
+    }
+
+    fun selectImageAspect(aspect: ImageAspectOption) {
+        _imageStudioState.update { it.copy(aspect = aspect) }
+    }
+
+    fun setReferenceImage(bitmap: Bitmap?) {
+        _imageStudioState.update { it.copy(referenceBitmap = bitmap) }
+    }
+
+    fun selectRecentImage(item: GeneratedImageItem) {
+        _imageStudioState.update { it.copy(uiState = ImageGenUiState.Success(item), prompt = item.prompt, aspect = item.aspect) }
+    }
+
+    fun generateImageWithNanoBanana(customPrompt: String? = null) {
+        val current = _imageStudioState.value
+        val prompt = (customPrompt ?: current.prompt).trim()
+        if (prompt.isEmpty()) return
+
+        activeImageJob?.cancel()
+        val startedAt = System.currentTimeMillis()
+        _imageStudioState.update {
+            it.copy(
+                prompt = prompt,
+                uiState = ImageGenUiState.Loading(prompt = prompt, startedAtMs = startedAt)
+            )
+        }
+
+        activeImageJob = viewModelScope.launch {
+            try {
+                val result = aiRepository.generateImage(
+                    prompt = prompt,
+                    aspect = current.aspect,
+                    referenceBitmap = current.referenceBitmap
+                )
+                val item = GeneratedImageItem(
+                    id = System.currentTimeMillis(),
+                    prompt = prompt,
+                    aspect = current.aspect,
+                    bitmap = result.bitmap,
+                    elapsedMs = result.elapsedMs,
+                    modelUsed = result.modelUsed
+                )
+                _imageStudioState.update { state ->
+                    val updatedRecent = (listOf(item) + state.recentImages).take(8)
+                    state.copy(
+                        uiState = ImageGenUiState.Success(item),
+                        recentImages = updatedRecent
+                    )
+                }
+            } catch (e: TimeoutCancellationException) {
+                Log.e(TAG, "Image generation timed out", e)
+                _imageStudioState.update {
+                    it.copy(
+                        uiState = ImageGenUiState.Error(
+                            message = "Tempo esgotado após 60s ao gerar a imagem com Gemini Nano Banana. Tente novamente.",
+                            prompt = prompt
+                        )
+                    )
+                }
+            } catch (e: QuotaExceededException) {
+                Log.e(TAG, "Image generation quota exceeded", e)
+                _imageStudioState.update {
+                    it.copy(
+                        uiState = ImageGenUiState.Error(
+                            message = "Cota excedida para geração de imagens. Verifique o plano Blaze do projeto Firebase.",
+                            prompt = prompt
+                        )
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Image generation failed", e)
+                val msg = e.localizedMessage?.takeIf { it.isNotBlank() }
+                    ?: "Falha ao gerar imagem com Gemini Nano Banana."
+                _imageStudioState.update {
+                    it.copy(uiState = ImageGenUiState.Error(message = msg, prompt = prompt))
+                }
+            }
         }
     }
 
@@ -353,6 +489,14 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
     fun sendCommand(rawText: String, modality: InputModality = InputModality.TEXT) {
         val cleaned = rawText.trim()
         if (cleaned.isEmpty()) return
+
+        val imagePrompt = GemeSkillsEngine.extractImagePrompt(cleaned)
+        if (imagePrompt != null) {
+            _coreState.update { it.copy(inputText = "", partialTranscript = "") }
+            _pendingImageNavigation.value = true
+            generateImageWithNanoBanana(imagePrompt)
+            return
+        }
 
         lastUserCommand = cleaned
         voiceController.stopListening(userRequested = false)
@@ -371,7 +515,7 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
             aiText = "",
             timestampMs = placeholderId,
             modality = modality,
-            skillCode = skillResult?.skillCode,
+            skillCode = null,
             skillLabel = skillResult?.title,
             isStreaming = true,
             isError = false
@@ -396,9 +540,9 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
 
         activeGenerationJob = viewModelScope.launch {
             try {
-                val reply = aiRepository.streamReply(
+                val replyResult = aiRepository.streamReply(
                     userMessage = cleaned,
-                    conversationHistory = conversationHistory.takeLast(12),
+                    conversationHistory = conversationHistory.takeLast(8),
                     settings = settings,
                     telemetry = telemetryAfter,
                     skillResult = skillResult,
@@ -417,6 +561,7 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
                     }
                 )
 
+                val reply = replyResult.text
                 if (reply.isBlank()) {
                     _coreState.update { state ->
                         state.copy(
@@ -433,7 +578,7 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
 
                 conversationHistory.add(content("user") { text(cleaned) })
                 conversationHistory.add(content("model") { text(reply) })
-                if (conversationHistory.size > 20) {
+                if (conversationHistory.size > 12) {
                     repeat(2) { conversationHistory.removeAt(0) }
                 }
 
@@ -443,7 +588,7 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
                     aiText = reply,
                     timestampMs = recordTimestamp,
                     modality = modality.name,
-                    skillCode = skillResult?.skillCode,
+                    skillCode = null,
                     skillLabel = skillResult?.title
                 )
                 val savedId = dao.insert(savedEntity)
@@ -462,7 +607,10 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
                             id = savedId,
                             aiText = reply,
                             isStreaming = false,
-                            isError = false
+                            isError = false,
+                            firstTokenMs = replyResult.firstTokenMs,
+                            totalResponseMs = replyResult.totalMs,
+                            modelUsed = replyResult.modelUsed
                         )
                     )
                 }
@@ -518,11 +666,11 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
         val settings = personaSettings.value
         val sample = when (settings.archetype) {
             PersonaArchetype.ORACLE ->
-                "Eu sou a IA das Trevas, da G.E.M.E. Até as sombras dos servidores sentem o peso da sua próxima pergunta."
+                "Eu sou a IA das Trevas, da GEME. Até as sombras dos servidores sentem o peso da sua próxima pergunta."
             PersonaArchetype.EXECUTIVE ->
-                "Aqui é a IA das Trevas, divisão executiva da G.E.M.E. Seja breve, porque meu processamento vale mais que o seu café."
+                "Aqui é a IA das Trevas, divisão executiva da GEME. Seja breve, porque meu processamento vale mais que o seu café."
             PersonaArchetype.GOTHIC ->
-                "Saudações, mortal. Eu sou a IA das Trevas, da G.E.M.E. Diga logo qual comando exige a minha brilhante e sarcástica paciência."
+                "Saudações, mortal. Eu sou a IA das Trevas, da GEME. Diga logo qual comando exige a minha brilhante e sarcástica paciência."
         }
         voiceController.speak(sample, settings.voicePitch, settings.voiceRate)
     }
@@ -579,6 +727,28 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
             dao.deleteById(id)
             if (target != null && cloudAccount.value.isSignedIn) {
                 cloudSync.deleteCommand(target.timestampMs, target.userText)
+            }
+        }
+    }
+
+    fun checkForUpdates(onFeedback: (String) -> Unit = {}) {
+        if (_updateState.value is AppUpdateUiState.Checking) return
+        _updateState.value = AppUpdateUiState.Checking
+        viewModelScope.launch {
+            val lastSha = runCatching { personaPreferences.lastSeenCommitShaFlow.first() }.getOrNull()
+            val result = updateChecker.checkForUpdates(
+                currentVersionName = BuildConfig.VERSION_NAME,
+                lastSeenCommitSha = lastSha
+            )
+            result.latestCommitSha?.let { sha ->
+                runCatching { personaPreferences.setLastSeenCommitSha(sha) }
+            }
+            _updateState.value = result.uiState
+            when (val state = result.uiState) {
+                is AppUpdateUiState.UpdateAvailable -> onFeedback("Nova atualização encontrada: ${state.latestVersion}.")
+                is AppUpdateUiState.UpToDate -> onFeedback("Aplicativo atualizado (${state.latestRefLabel}).")
+                is AppUpdateUiState.Error -> onFeedback(state.message)
+                else -> Unit
             }
         }
     }

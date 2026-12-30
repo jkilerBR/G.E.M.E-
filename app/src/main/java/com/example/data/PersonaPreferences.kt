@@ -22,6 +22,7 @@ class PersonaPreferences(private val context: Context) {
         val AUTO_SPEAK = booleanPreferencesKey("auto_speak")
         val VOICE_PITCH = floatPreferencesKey("voice_pitch")
         val VOICE_RATE = floatPreferencesKey("voice_rate")
+        val LAST_SEEN_COMMIT_SHA = stringPreferencesKey("last_seen_commit_sha")
     }
 
     val settingsFlow: Flow<PersonaSettings> = context.personaDataStore.data.map { prefs ->
@@ -68,5 +69,13 @@ class PersonaPreferences(private val context: Context) {
             prefs[Keys.VOICE_PITCH] = settings.voicePitch.coerceIn(0.55f, 1.35f)
             prefs[Keys.VOICE_RATE] = settings.voiceRate.coerceIn(0.65f, 1.45f)
         }
+    }
+
+    val lastSeenCommitShaFlow: Flow<String?> = context.personaDataStore.data.map { prefs ->
+        prefs[Keys.LAST_SEEN_COMMIT_SHA]?.takeIf { it.isNotBlank() }
+    }
+
+    suspend fun setLastSeenCommitSha(sha: String) {
+        context.personaDataStore.edit { it[Keys.LAST_SEEN_COMMIT_SHA] = sha.trim() }
     }
 }

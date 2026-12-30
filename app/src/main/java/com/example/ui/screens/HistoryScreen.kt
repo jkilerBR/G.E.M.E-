@@ -195,7 +195,7 @@ fun HistoryScreen(
             ) {
                 Column {
                     Text(
-                        text = "ARQUIVOS G.E.M.E",
+                        text = "ARQUIVOS GEME",
                         style = MaterialTheme.typography.labelSmall,
                         color = AmethystBright
                     )
@@ -465,7 +465,7 @@ private fun HistoryItemCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                if (!entry.skillCode.isNullOrBlank()) {
+                if (!entry.skillLabel.isNullOrBlank()) {
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))
@@ -474,7 +474,7 @@ private fun HistoryItemCard(
                             .padding(horizontal = 7.dp, vertical = 2.dp)
                     ) {
                         Text(
-                            text = entry.skillCode,
+                            text = entry.skillLabel,
                             style = MaterialTheme.typography.labelSmall,
                             color = AbyssalCyan
                         )

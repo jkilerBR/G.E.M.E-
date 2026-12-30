@@ -30,6 +30,7 @@ import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.FlashlightOff
 import androidx.compose.material.icons.rounded.FlashlightOn
+import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Psychology
@@ -386,6 +387,7 @@ private fun SkillCard(
         "identity_intro" -> Icons.Rounded.DarkMode to AmethystGlow
         "dark_roast" -> Icons.Rounded.Bolt to CrimsonBright
         "evil_plan" -> Icons.Rounded.Psychology to AmethystBright
+        "generate_image" -> Icons.Rounded.Image to AmethystGlow
         else -> Icons.Rounded.Bolt to AmethystBright
     }
 
@@ -425,25 +427,13 @@ private fun SkillCard(
             }
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(
-                        text = skill.title,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false)
-                    )
-                    Text(
-                        text = skill.code,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = AbyssalCyan.copy(alpha = 0.85f),
-                        maxLines = 1
-                    )
-                }
+                Text(
+                    text = skill.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = skill.description,

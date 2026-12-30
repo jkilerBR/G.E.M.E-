@@ -63,9 +63,180 @@ class AssistantCoreRobolectricTest {
     fun `app identity and new overlay and widget strings are present`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         assertEquals("IA das Trevas", context.getString(R.string.app_name))
-        assertEquals("G.E.M.E", context.getString(R.string.brand_company))
+        assertEquals("GEME", context.getString(R.string.brand_company))
+        assertFalse(context.getString(R.string.history_empty_subtitle).contains("G.E.M.E"))
+        assertFalse(context.getString(R.string.persona_about_body).contains("G.E.M.E"))
+        assertFalse(context.getString(R.string.widget_subtitle).contains("G.E.M.E"))
         assertTrue(context.getString(R.string.widget_prompt).isNotBlank())
         assertTrue(context.getString(R.string.account_link_button).isNotBlank())
         assertTrue(context.getString(R.string.overlay_open_sheet_button).isNotBlank())
+        assertTrue(context.getString(R.string.image_studio_generate_cta).isNotBlank())
+    }
+
+    @Test
+    fun `sanitizeForSpeech and stripInternalCodes remove SK- prefixes cleanly`() {
+        val sampleWithCodes = "[SKILL GEME EXECUTADA: SK-TORCH] SK-TORCH • Lanterna ligada, mortal."
+        val cleanedAi = com.example.ai.DarkAiRepository.stripInternalCodes(sampleWithCodes)
+        val cleanedSpeech = VoiceController.sanitizeForSpeech(sampleWithCodes)
+
+        assertFalse("AI text must not contain SK- code: $cleanedAi", cleanedAi.contains("SK-"))
+        assertFalse("Speech text must not contain SK- code: $cleanedSpeech", cleanedSpeech.contains("SK-"))
+        assertTrue(cleanedAi.contains("Lanterna ligada"))
+        assertTrue(cleanedSpeech.contains("Lanterna ligada"))
+    }
+
+    @Test
+    fun `skills catalog exposes zero SK- codes and includes Nano Banana image generation`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val engine = com.example.skills.GemeSkillsEngine(context)
+        assertTrue(engine.catalog.all { !it.code.contains("SK-") && it.code.isBlank() })
+        assertTrue(engine.catalog.any { it.id == "generate_image" })
+    }
+
+    @Test
+    fun `system instruction and enriched prompts use GEME and never leak SK- codes`() {
+        val repo = com.example.ai.DarkAiRepository()
+        val settings = PersonaSettings()
+        val telemetry = com.example.model.DeviceTelemetry(
+            batteryPercent = 82,
+            isCharging = false,
+            formattedTime = "14:30",
+            formattedDate = "Quarta-feira, 30 de dezembro",
+            torchEnabled = true,
+            torchAvailable = true
+        )
+        val skillResult = com.example.model.SkillExecutionResult(
+            skillCode = "SK-TORCH",
+            title = "Lanterna Ligada",
+            detail = "Luz ativada.",
+            succeeded = true
+        )
+        val systemPrompt = repo.buildSystemInstructionText(settings)
+        val enrichedPrompt = repo.buildEnrichedPrompt("Ligar lanterna", telemetry, skillResult)
+
+        assertTrue(systemPrompt.contains("GEME"))
+        assertFalse(systemPrompt.contains("G.E.M.E"))
+        assertFalse(enrichedPrompt.contains("G.E.M.E"))
+        assertFalse(enrichedPrompt.contains("SK-TORCH"))
+        assertTrue(enrichedPrompt.contains("Lanterna Ligada"))
+    }
+
+    @Test
+    fun `extractImagePrompt detects natural Portuguese image requests`() {
+        assertEquals(
+            "um castelo gótico roxo",
+            com.example.skills.GemeSkillsEngine.extractImagePrompt("Gerar imagem de um castelo gótico roxo")
+        )
+        assertEquals(
+            "um dragão de obsidiana",
+            com.example.skills.GemeSkillsEngine.extractImagePrompt("desenhe um dragão de obsidiana")
+        )
+        assertEquals(
+            null,
+            com.example.skills.GemeSkillsEngine.extractImagePrompt("Que horas são agora?")
+        )
+    }
+
+    @Test
+    fun `question suite local routing latency and model config validation`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val engine = com.example.skills.GemeSkillsEngine(context)
+        val repo = com.example.ai.DarkAiRepository()
+        val telemetry = engine.readTelemetry()
+        val settings = PersonaSettings()
+
+        val questions = listOf(
+            "Quem é você e quem te criou?",
+            "Que horas são agora?",
+            "Qual o status da bateria?",
+            "Me dê uma frase sombria e sarcástica",
+            "Crie um plano sombrio para estudar",
+            "Qual a capital do Brasil?",
+            "Me explique buracos negros em 2 frases",
+            "Gerar imagem de um gato gótico"
+        )
+
+        val timings = mutableListOf<String>()
+        questions.forEach { q ->
+            val startNs = System.nanoTime()
+            val imgPrompt = com.example.skills.GemeSkillsEngine.extractImagePrompt(q)
+            val skill = if (imgPrompt == null) engine.maybeExecuteCommandSkill(q) else null
+            val prompt = repo.buildEnrichedPrompt(q, telemetry, skill)
+            val elapsedMs = (System.nanoTime() - startNs) / 1_000_000.0
+            assertFalse(prompt.contains("G.E.M.E"))
+            assertFalse(prompt.contains("SK-POWER"))
+            assertFalse(prompt.contains("SK-CLOCK"))
+            assertFalse(prompt.contains("SK-ID"))
+            assertFalse(prompt.contains("SK-ROAST"))
+            assertFalse(prompt.contains("SK-PLAN"))
+            timings.add("\"$q\" -> ${String.format(java.util.Locale.US, "%.2f", elapsedMs)}ms (img=${imgPrompt != null}, skill=${skill?.title ?: "nenhuma"})")
+        }
+
+        // Verify latency-optimized model routing constants
+        assertEquals("gemini-3.5-flash-lite", com.example.ai.PRIMARY_MODEL)
+        assertEquals("gemini-4-hydrogen", com.example.ai.FALLBACK_MODEL)
+        assertEquals("gemini-nano-banana-2.1", com.example.ai.NANO_BANANA_IMAGE_MODEL)
+        assertTrue(com.example.ai.PRIMARY_TIMEOUT_MS <= 15_000L)
+        assertEquals("480ms", com.example.ai.DarkAiRepository.formatLatency(480L))
+        assertEquals("2,4s", com.example.ai.DarkAiRepository.formatLatency(2_420L))
+
+        println("GEME_LOCAL_BENCHMARK:\n" + timings.joinToString("\n"))
+    }
+
+    @Test
+    fun `github update checker compares versions and validates safe repo urls`() {
+        assertTrue(com.example.cloud.GitHubUpdateChecker.isVersionNewer("v1.1", "1.0"))
+        assertTrue(com.example.cloud.GitHubUpdateChecker.isVersionNewer("2.0.1", "1.9.9"))
+        assertFalse(com.example.cloud.GitHubUpdateChecker.isVersionNewer("v1.0", "1.0"))
+        assertFalse(com.example.cloud.GitHubUpdateChecker.isVersionNewer("0.9.5", "1.0"))
+
+        assertTrue(com.example.cloud.GitHubUpdateChecker.isSafeGitHubUrl("https://github.com/jkilerBR/G.E.M.E-/releases/tag/v1.1"))
+        assertFalse(com.example.cloud.GitHubUpdateChecker.isSafeGitHubUrl("http://github.com/jkilerBR/G.E.M.E-/releases"))
+        assertFalse(com.example.cloud.GitHubUpdateChecker.isSafeGitHubUrl("https://evil.example.com/app.apk"))
+        assertFalse(com.example.cloud.GitHubUpdateChecker.isSafeGitHubUrl("https://github.com/otheruser/otherrepo"))
+    }
+
+    @Test
+    fun `github update checker parses releases and latest commits correctly`() {
+        val releaseJson = """
+            {
+              "tag_name": "v1.2.0",
+              "name": "GEME v1.2",
+              "body": "Melhorias de velocidade e Nano Banana.",
+              "published_at": "2026-12-30T00:00:00Z",
+              "html_url": "https://github.com/jkilerBR/G.E.M.E-/releases/tag/v1.2.0",
+              "assets": [
+                {
+                  "name": "ia-das-trevas.apk",
+                  "browser_download_url": "https://github.com/jkilerBR/G.E.M.E-/releases/download/v1.2.0/ia-das-trevas.apk"
+                }
+              ]
+            }
+        """.trimIndent()
+        val parsed = com.example.cloud.GitHubUpdateChecker.parseLatestRelease(releaseJson, "1.0")
+        assertTrue(parsed is com.example.cloud.AppUpdateUiState.UpdateAvailable)
+        val avail = parsed as com.example.cloud.AppUpdateUiState.UpdateAvailable
+        assertEquals("v1.2.0", avail.latestVersion)
+        assertTrue(avail.isRelease)
+        assertTrue(avail.downloadOrPageUrl.endsWith(".apk"))
+
+        val commitJson = """
+            [
+              {
+                "sha": "abcdef1234567890",
+                "html_url": "https://github.com/jkilerBR/G.E.M.E-/commit/abcdef1234567890",
+                "commit": {
+                  "message": "feat: atualiza prompts da GEME",
+                  "committer": { "date": "2026-12-30T01:00:00Z" }
+                }
+              }
+            ]
+        """.trimIndent()
+        val newCommit = com.example.cloud.GitHubUpdateChecker.parseLatestCommit(commitJson, "1.0", "111111111111")
+        assertTrue(newCommit.uiState is com.example.cloud.AppUpdateUiState.UpdateAvailable)
+        assertEquals("abcdef1234567890", newCommit.latestCommitSha)
+
+        val sameCommit = com.example.cloud.GitHubUpdateChecker.parseLatestCommit(commitJson, "1.0", "abcdef1234567890")
+        assertTrue(sameCommit.uiState is com.example.cloud.AppUpdateUiState.UpToDate)
     }
 }

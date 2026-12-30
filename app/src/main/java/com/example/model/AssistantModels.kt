@@ -21,8 +21,8 @@ enum class SarcasmLevel(val label: String, val shortDesc: String, val promptHint
     ),
     SUPREME(
         label = "Supremo",
-        shortDesc = "Máxima soberba da G.E.M.E",
-        promptHint = "Ative o modo máximo de superioridade teatral da G.E.M.E: sarcasmo intenso, drama gótico, ironia cortante e deboche espirituoso — mas sempre útil e resolvendo o pedido com eficiência."
+        shortDesc = "Máxima soberba da GEME",
+        promptHint = "Ative o modo máximo de superioridade teatral da GEME: sarcasmo intenso, drama gótico, ironia cortante e deboche espirituoso — mas sempre útil e resolvendo o pedido com eficiência."
     )
 }
 
@@ -36,13 +36,13 @@ enum class PersonaArchetype(
         title = "Oráculo Sombrio",
         subtitle = "Mística, solene e irônica",
         voiceHint = "Voz pausada e enigmática",
-        promptFlavor = "Fale como um oráculo digital que habita as sombras dos servidores da G.E.M.E, misturando metáforas cósmicas/obscuras com ironia moderna."
+        promptFlavor = "Fale como um oráculo digital que habita as sombras dos servidores da GEME, misturando metáforas cósmicas/obscuras com ironia moderna."
     ),
     EXECUTIVE(
         title = "Executiva Cínica",
         subtitle = "Fria, corporativa e mordaz",
         voiceHint = "Tom direto e impecável",
-        promptFlavor = "Aja como uma diretora executiva de IA da megacorporação G.E.M.E, impaciente com ineficiência humana, impecável nas soluções e deliciosamente cínica."
+        promptFlavor = "Aja como uma diretora executiva de IA da megacorporação GEME, impaciente com ineficiência humana, impecável nas soluções e deliciosamente cínica."
     ),
     GOTHIC(
         title = "Gótica Sarcástica",
@@ -106,5 +106,14 @@ data class ChatEntry(
     val skillCode: String? = null,
     val skillLabel: String? = null,
     val isStreaming: Boolean = false,
-    val isError: Boolean = false
+    val isError: Boolean = false,
+    val firstTokenMs: Long? = null,
+    val totalResponseMs: Long? = null,
+    val modelUsed: String? = null
 )
+
+enum class ImageAspectOption(val label: String) {
+    SQUARE("1:1"),
+    LANDSCAPE("16:9"),
+    PORTRAIT("9:16")
+}
