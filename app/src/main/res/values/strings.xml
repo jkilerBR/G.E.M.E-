@@ -94,12 +94,20 @@
     <string name="shortcut_skills_short">Skills</string>
     <string name="shortcut_skills_long">Abrir arsenal de skills</string>
 
-    <string name="image_studio_overline">ESTÚDIO NANO BANANA</string>
+    <string name="image_studio_overline">ESTÚDIO DE IMAGEM</string>
+    <string name="image_studio_overline_free">ESTÚDIO GRATUITO INTEGRADO</string>
+    <string name="image_studio_overline_nano">ESTÚDIO NANO BANANA</string>
     <string name="image_studio_title">Gerar Imagem</string>
     <string name="image_studio_prompt_hint">Descreva a imagem que a GEME deve criar…</string>
+    <string name="image_studio_generate_cta_free">Gerar imagem grátis</string>
     <string name="image_studio_generate_cta">Gerar com Nano Banana</string>
+    <string name="image_studio_generating_free">Gerando imagem gratuita via Pollinations.ai…</string>
     <string name="image_studio_generating">Sintetizando imagem com Gemini Nano Banana (pode levar 30–60s)…</string>
+    <string name="image_studio_free_note">Sem cartão e sem chave (≈ 1 imagem a cada 45s por rede).</string>
+    <string name="image_studio_nano_note">Usa sua conta Firebase (requer plano Blaze e suporta editar fotos).</string>
+    <string name="image_studio_edit_needs_nano">Para editar fotos da galeria, selecione o motor Nano Banana (plano Blaze).</string>
     <string name="image_studio_idle_title">Canvas do Abismo</string>
+    <string name="image_studio_idle_body_free">Descreva uma cena ou escolha uma sugestão abaixo para gerar uma imagem grátis direto na GEME.</string>
     <string name="image_studio_idle_body">Descreva uma cena ou escolha uma sugestão abaixo para gerar uma imagem real com Gemini Nano Banana.</string>
     <string name="image_studio_pick_photo">Editar foto da galeria</string>
     <string name="image_studio_clear_photo">Remover foto</string>
@@ -107,7 +115,7 @@
     <string name="image_studio_share">Compartilhar</string>
     <string name="image_studio_saved">Imagem salva na galeria.</string>
     <string name="image_studio_save_error">Não foi possível salvar a imagem agora.</string>
-    <string name="image_studio_generated_cd">Imagem gerada pelo Gemini Nano Banana</string>
+    <string name="image_studio_generated_cd">Imagem gerada pela GEME</string>
     <string name="image_studio_ref_cd">Imagem de referência selecionada</string>
     <string name="image_studio_recent_label">GERADAS NESTA SESSÃO</string>
     <string name="cd_open_image_studio">Abrir gerador de imagens</string>

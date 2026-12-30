@@ -82,7 +82,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.ai.DarkAiRepository
+import com.example.ai.FREE_IMAGE_MODEL_ID
 import com.example.model.ImageAspectOption
+import com.example.model.ImageGenEngine
 import com.example.ui.GeneratedImageItem
 import com.example.ui.ImageGenUiState
 import com.example.ui.ImageStudioState
@@ -114,6 +116,7 @@ fun ImageGenScreen(
     state: ImageStudioState,
     onPromptChange: (String) -> Unit,
     onSelectAspect: (ImageAspectOption) -> Unit,
+    onSelectEngine: (ImageGenEngine) -> Unit,
     onReferenceImagePicked: (Bitmap?) -> Unit,
     onGenerateClick: () -> Unit,
     onSelectRecent: (GeneratedImageItem) -> Unit,
@@ -124,6 +127,8 @@ fun ImageGenScreen(
     val scope = rememberCoroutineScope()
     val savedMsg = stringResource(R.string.image_studio_saved)
     val saveErrorMsg = stringResource(R.string.image_studio_save_error)
+    val editNeedsNanoMsg = stringResource(R.string.image_studio_edit_needs_nano)
+    val isFreeEngine = state.engine == ImageGenEngine.FREE_POLLINATIONS
 
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -172,7 +177,9 @@ fun ImageGenScreen(
                 ) {
                     Column {
                         Text(
-                            text = stringResource(R.string.image_studio_overline),
+                            text = stringResource(
+                                if (isFreeEngine) R.string.image_studio_overline_free else R.string.image_studio_overline_nano
+                            ),
                             style = MaterialTheme.typography.labelSmall,
                             color = AbyssalCyan
                         )
@@ -202,6 +209,7 @@ fun ImageGenScreen(
             item {
                 ImagePreviewStage(
                     uiState = state.uiState,
+                    selectedEngine = state.engine,
                     onRetry = onGenerateClick,
                     onSave = { item ->
                         scope.launch {
@@ -244,6 +252,54 @@ fun ImageGenScreen(
                         modifier = Modifier.padding(14.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
+                        // Engine Selector (Free integrated vs Nano Banana)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            ImageGenEngine.entries.forEach { engineOption ->
+                                val selected = state.engine == engineOption
+                                val chipAccent = if (engineOption == ImageGenEngine.FREE_POLLINATIONS) {
+                                    AbyssalCyan
+                                } else {
+                                    AmethystPrimary
+                                }
+                                FilterChip(
+                                    selected = selected,
+                                    onClick = { onSelectEngine(engineOption) },
+                                    label = {
+                                        Text(
+                                            text = engineOption.label,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = chipAccent.copy(alpha = 0.22f),
+                                        selectedLabelColor = if (engineOption == ImageGenEngine.FREE_POLLINATIONS) AbyssalCyan else AmethystGlow,
+                                        containerColor = ObsidianSurfaceHigh,
+                                        labelColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                    ),
+                                    border = FilterChipDefaults.filterChipBorder(
+                                        enabled = true,
+                                        selected = selected,
+                                        borderColor = ObsidianBorder,
+                                        selectedBorderColor = chipAccent
+                                    ),
+                                    modifier = Modifier.testTag("image_engine_${engineOption.name.lowercase()}")
+                                )
+                            }
+                        }
+
+                        Text(
+                            text = stringResource(
+                                if (isFreeEngine) R.string.image_studio_free_note else R.string.image_studio_nano_note
+                            ),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+
                         OutlinedTextField(
                             value = state.prompt,
                             onValueChange = onPromptChange,
@@ -354,9 +410,13 @@ fun ImageGenScreen(
                             Spacer(modifier = Modifier.weight(1f))
                             IconButton(
                                 onClick = {
-                                    photoPickerLauncher.launch(
-                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                    )
+                                    if (isFreeEngine) {
+                                        onShowMessage(editNeedsNanoMsg)
+                                    } else {
+                                        photoPickerLauncher.launch(
+                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                        )
+                                    }
                                 },
                                 modifier = Modifier.testTag("image_pick_photo_button")
                             ) {
@@ -366,12 +426,16 @@ fun ImageGenScreen(
                                         .size(38.dp)
                                         .clip(RoundedCornerShape(10.dp))
                                         .background(ObsidianSurfaceHigh)
-                                        .border(1.dp, AbyssalCyan.copy(alpha = 0.40f), RoundedCornerShape(10.dp))
+                                        .border(
+                                            1.dp,
+                                            if (isFreeEngine) ObsidianBorder else AbyssalCyan.copy(alpha = 0.40f),
+                                            RoundedCornerShape(10.dp)
+                                        )
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.AddPhotoAlternate,
                                         contentDescription = stringResource(R.string.image_studio_pick_photo),
-                                        tint = AbyssalCyan,
+                                        tint = if (isFreeEngine) MaterialTheme.colorScheme.onSurfaceVariant else AbyssalCyan,
                                         modifier = Modifier.size(20.dp)
                                     )
                                 }
@@ -382,8 +446,8 @@ fun ImageGenScreen(
                             onClick = onGenerateClick,
                             enabled = state.prompt.isNotBlank() && !isLoading,
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = AmethystPrimary,
-                                contentColor = Color.White,
+                                containerColor = if (isFreeEngine) AbyssalCyan.copy(alpha = 0.85f) else AmethystPrimary,
+                                contentColor = if (isFreeEngine) Color(0xFF06131A) else Color.White,
                                 disabledContainerColor = ObsidianSurfaceHigh,
                                 disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant
                             ),
@@ -400,7 +464,9 @@ fun ImageGenScreen(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = stringResource(R.string.image_studio_generate_cta),
+                                text = stringResource(
+                                    if (isFreeEngine) R.string.image_studio_generate_cta_free else R.string.image_studio_generate_cta
+                                ),
                                 maxLines = 1
                             )
                         }
@@ -467,6 +533,7 @@ fun ImageGenScreen(
 @Composable
 private fun ImagePreviewStage(
     uiState: ImageGenUiState,
+    selectedEngine: ImageGenEngine,
     onRetry: () -> Unit,
     onSave: (GeneratedImageItem) -> Unit,
     onShare: (GeneratedImageItem) -> Unit
@@ -528,7 +595,13 @@ private fun ImagePreviewStage(
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = stringResource(R.string.image_studio_idle_body),
+                        text = stringResource(
+                            if (selectedEngine == ImageGenEngine.FREE_POLLINATIONS) {
+                                R.string.image_studio_idle_body_free
+                            } else {
+                                R.string.image_studio_idle_body
+                            }
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center
@@ -566,7 +639,13 @@ private fun ImagePreviewStage(
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = stringResource(R.string.image_studio_generating),
+                        text = stringResource(
+                            if (uiState.engine == ImageGenEngine.FREE_POLLINATIONS) {
+                                R.string.image_studio_generating_free
+                            } else {
+                                R.string.image_studio_generating
+                            }
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center
@@ -597,8 +676,9 @@ private fun ImagePreviewStage(
                                 .background(Color.Black.copy(alpha = 0.68f))
                                 .padding(horizontal = 8.dp, vertical = 3.dp)
                         ) {
+                            val engineTag = if (item.modelUsed == FREE_IMAGE_MODEL_ID) "Gratuito" else "Nano Banana"
                             Text(
-                                text = DarkAiRepository.formatLatency(item.elapsedMs),
+                                text = "$engineTag • ${DarkAiRepository.formatLatency(item.elapsedMs)}",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = AbyssalCyan
                             )

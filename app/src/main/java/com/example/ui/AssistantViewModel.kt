@@ -9,6 +9,8 @@ import androidx.lifecycle.viewModelScope
 import android.graphics.Bitmap
 import com.example.BuildConfig
 import com.example.ai.DarkAiRepository
+import com.example.ai.FreeImageRateLimitException
+import com.example.ai.FreeImageRepository
 import com.example.cloud.AppUpdateUiState
 import com.example.cloud.CloudAccountState
 import com.example.cloud.CloudSyncRepository
@@ -22,6 +24,7 @@ import com.example.model.AssistantStatus
 import com.example.model.ChatEntry
 import com.example.model.DeviceTelemetry
 import com.example.model.ImageAspectOption
+import com.example.model.ImageGenEngine
 import com.example.model.InputModality
 import com.example.model.PersonaArchetype
 import com.example.model.PersonaSettings
@@ -77,7 +80,11 @@ data class GeneratedImageItem(
 
 sealed interface ImageGenUiState {
     data object Idle : ImageGenUiState
-    data class Loading(val prompt: String, val startedAtMs: Long) : ImageGenUiState
+    data class Loading(
+        val prompt: String,
+        val startedAtMs: Long,
+        val engine: ImageGenEngine = ImageGenEngine.FREE_POLLINATIONS
+    ) : ImageGenUiState
     data class Success(val item: GeneratedImageItem) : ImageGenUiState
     data class Error(val message: String, val prompt: String) : ImageGenUiState
 }
@@ -85,6 +92,7 @@ sealed interface ImageGenUiState {
 data class ImageStudioState(
     val prompt: String = "",
     val aspect: ImageAspectOption = ImageAspectOption.SQUARE,
+    val engine: ImageGenEngine = ImageGenEngine.FREE_POLLINATIONS,
     val referenceBitmap: Bitmap? = null,
     val uiState: ImageGenUiState = ImageGenUiState.Idle,
     val recentImages: List<GeneratedImageItem> = emptyList()
@@ -93,6 +101,7 @@ data class ImageStudioState(
 class AssistantViewModel(application: Application) : AndroidViewModel(application) {
 
     private val aiRepository = DarkAiRepository()
+    private val freeImageRepository = FreeImageRepository()
     private val skillsEngine = GemeSkillsEngine(application)
     private val dao = AppDatabase.getInstance(application).commandRecordDao()
     private val personaPreferences = PersonaPreferences(application)
@@ -404,6 +413,15 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
         _imageStudioState.update { it.copy(aspect = aspect) }
     }
 
+    fun selectImageEngine(engine: ImageGenEngine) {
+        _imageStudioState.update { state ->
+            state.copy(
+                engine = engine,
+                referenceBitmap = if (engine == ImageGenEngine.FREE_POLLINATIONS) null else state.referenceBitmap
+            )
+        }
+    }
+
     fun setReferenceImage(bitmap: Bitmap?) {
         _imageStudioState.update { it.copy(referenceBitmap = bitmap) }
     }
@@ -417,22 +435,33 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
         val prompt = (customPrompt ?: current.prompt).trim()
         if (prompt.isEmpty()) return
 
+        val engine = current.engine
         activeImageJob?.cancel()
         val startedAt = System.currentTimeMillis()
         _imageStudioState.update {
             it.copy(
                 prompt = prompt,
-                uiState = ImageGenUiState.Loading(prompt = prompt, startedAtMs = startedAt)
+                uiState = ImageGenUiState.Loading(
+                    prompt = prompt,
+                    startedAtMs = startedAt,
+                    engine = engine
+                )
             )
         }
 
         activeImageJob = viewModelScope.launch {
             try {
-                val result = aiRepository.generateImage(
-                    prompt = prompt,
-                    aspect = current.aspect,
-                    referenceBitmap = current.referenceBitmap
-                )
+                val result = when (engine) {
+                    ImageGenEngine.FREE_POLLINATIONS -> freeImageRepository.generateImage(
+                        prompt = prompt,
+                        aspect = current.aspect
+                    )
+                    ImageGenEngine.NANO_BANANA -> aiRepository.generateImage(
+                        prompt = prompt,
+                        aspect = current.aspect,
+                        referenceBitmap = current.referenceBitmap
+                    )
+                }
                 val item = GeneratedImageItem(
                     id = System.currentTimeMillis(),
                     prompt = prompt,
@@ -448,22 +477,51 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
                         recentImages = updatedRecent
                     )
                 }
-            } catch (e: TimeoutCancellationException) {
-                Log.e(TAG, "Image generation timed out", e)
+            } catch (e: FreeImageRateLimitException) {
+                Log.w(TAG, "Free image generator rate limited", e)
                 _imageStudioState.update {
                     it.copy(
                         uiState = ImageGenUiState.Error(
-                            message = "Tempo esgotado após 60s ao gerar a imagem com Gemini Nano Banana. Tente novamente.",
+                            message = e.message ?: "Limite gratuito temporário atingido. Aguarde alguns segundos e tente novamente.",
+                            prompt = prompt
+                        )
+                    )
+                }
+            } catch (e: TimeoutCancellationException) {
+                Log.e(TAG, "Image generation timed out", e)
+                val engineLabel = if (engine == ImageGenEngine.FREE_POLLINATIONS) {
+                    "o gerador gratuito"
+                } else {
+                    "o Gemini Nano Banana"
+                }
+                _imageStudioState.update {
+                    it.copy(
+                        uiState = ImageGenUiState.Error(
+                            message = "Tempo esgotado ao gerar a imagem com $engineLabel. Tente novamente.",
                             prompt = prompt
                         )
                     )
                 }
             } catch (e: QuotaExceededException) {
                 Log.e(TAG, "Image generation quota exceeded", e)
+                val projectId = runCatching {
+                    com.google.firebase.FirebaseApp.getInstance().options.projectId
+                }.getOrNull()?.takeIf { it.isNotBlank() }
+                val projectLabel = projectId?.let { " ($it)" }.orEmpty()
+                val detail = e.localizedMessage?.trim()?.takeIf { it.isNotBlank() }
+                val message = buildString {
+                    append("A geração de imagens (gemini-nano-banana-2.1) não possui cota no plano gratuito (Spark) do Firebase, por isso falha mesmo na primeira tentativa. Ative o plano Blaze no projeto Firebase")
+                    append(projectLabel)
+                    append(" ou use o motor Gratuito acima.")
+                    if (detail != null) {
+                        append("\n\nDetalhe: ")
+                        append(detail.take(180))
+                    }
+                }
                 _imageStudioState.update {
                     it.copy(
                         uiState = ImageGenUiState.Error(
-                            message = "Cota excedida para geração de imagens. Verifique o plano Blaze do projeto Firebase.",
+                            message = message,
                             prompt = prompt
                         )
                     )
@@ -472,8 +530,15 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Image generation failed", e)
-                val msg = e.localizedMessage?.takeIf { it.isNotBlank() }
-                    ?: "Falha ao gerar imagem com Gemini Nano Banana."
+                val raw = e.localizedMessage.orEmpty()
+                val lower = raw.lowercase()
+                val msg = when {
+                    "unable to resolve host" in lower || "unknownhost" in lower ||
+                        "network" in lower || "failed to connect" in lower || "no address" in lower ->
+                        "Sem conexão com a internet no momento. Verifique o Wi-Fi ou dados móveis e tente novamente."
+                    raw.isNotBlank() -> raw
+                    else -> "Falha ao gerar imagem."
+                }
                 _imageStudioState.update {
                     it.copy(uiState = ImageGenUiState.Error(message = msg, prompt = prompt))
                 }

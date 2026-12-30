@@ -127,7 +127,9 @@ fun CoreScreen(
             )
     ) {
         val adaptiveOrbSize = when {
-            maxHeight < 600.dp || maxWidth < 340.dp -> if (hasExchange) 118.dp else 148.dp
+            maxHeight < 420.dp -> if (hasExchange) 72.dp else 92.dp
+            maxHeight < 520.dp -> if (hasExchange) 96.dp else 118.dp
+            maxHeight < 620.dp || maxWidth < 340.dp -> if (hasExchange) 118.dp else 148.dp
             maxHeight < 740.dp -> if (hasExchange) 144.dp else 188.dp
             else -> if (hasExchange) 164.dp else 216.dp
         }
@@ -364,21 +366,18 @@ fun CoreScreen(
                     )
                 }
 
-                if (hasExchange) {
+                uiState.latestExchange?.let { exchange ->
                     Spacer(modifier = Modifier.height(16.dp))
-                    val exchange = uiState.latestExchange
-                    if (exchange != null) {
-                        ResponseCard(
-                            entry = exchange,
-                            onReplaySpeech = { onReplaySpeech(exchange.aiText) },
-                            onCopy = {
-                                copyToClipboard(context, exchange.aiText)
-                                onShowMessage(copiedToast)
-                            },
-                            onRetry = onRetryLast,
-                            onDismiss = onDismissExchange
-                        )
-                    }
+                    ResponseCard(
+                        entry = exchange,
+                        onReplaySpeech = { onReplaySpeech(exchange.aiText) },
+                        onCopy = {
+                            copyToClipboard(context, exchange.aiText)
+                            onShowMessage(copiedToast)
+                        },
+                        onRetry = onRetryLast,
+                        onDismiss = onDismissExchange
+                    )
                     Spacer(modifier = Modifier.height(12.dp))
                 }
             }
@@ -407,7 +406,7 @@ fun CoreScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(start = 6.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                    verticalAlignment = Alignment.Bottom,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     OutlinedTextField(
@@ -422,7 +421,9 @@ fun CoreScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                         },
-                        singleLine = true,
+                        singleLine = false,
+                        minLines = 1,
+                        maxLines = 4,
                         shape = RoundedCornerShape(24.dp),
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedContainerColor = Color.Transparent,
@@ -467,6 +468,7 @@ fun CoreScreen(
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
+                            .padding(bottom = 2.dp)
                             .size(48.dp)
                             .shadow(
                                 elevation = 10.dp,

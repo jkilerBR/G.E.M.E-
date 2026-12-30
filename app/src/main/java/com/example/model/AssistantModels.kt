@@ -117,3 +117,8 @@ enum class ImageAspectOption(val label: String) {
     LANDSCAPE("16:9"),
     PORTRAIT("9:16")
 }
+
+enum class ImageGenEngine(val label: String) {
+    FREE_POLLINATIONS("Gratuito"),
+    NANO_BANANA("Nano Banana")
+}

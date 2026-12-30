@@ -239,4 +239,21 @@ class AssistantCoreRobolectricTest {
         val sameCommit = com.example.cloud.GitHubUpdateChecker.parseLatestCommit(commitJson, "1.0", "abcdef1234567890")
         assertTrue(sameCommit.uiState is com.example.cloud.AppUpdateUiState.UpToDate)
     }
+
+    @Test
+    fun `free image repository builds safe encoded pollinations urls for all aspects`() {
+        val square = com.example.ai.FreeImageRepository.buildPollinationsUrl(
+            prompt = "castelo gótico roxo",
+            aspect = com.example.model.ImageAspectOption.SQUARE,
+            seed = 42
+        )
+        assertTrue(square.startsWith("https://image.pollinations.ai/prompt/"))
+        assertTrue(square.contains("castelo%20g%C3%B3tico%20roxo"))
+        assertTrue(square.contains("width=768&height=768"))
+        assertTrue(square.contains("seed=42"))
+        assertTrue(square.contains("nologo=true"))
+
+        assertEquals(768 to 432, com.example.ai.FreeImageRepository.dimensionsFor(com.example.model.ImageAspectOption.LANDSCAPE))
+        assertEquals(432 to 768, com.example.ai.FreeImageRepository.dimensionsFor(com.example.model.ImageAspectOption.PORTRAIT))
+    }
 }

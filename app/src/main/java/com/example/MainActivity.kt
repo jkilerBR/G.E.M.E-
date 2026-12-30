@@ -22,9 +22,13 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.exclude
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -65,6 +69,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -257,6 +262,9 @@ private fun DarkAssistantApp(
         }
     }
 
+    val density = LocalDensity.current
+    val isImeVisible = WindowInsets.ime.getBottom(density) > 0
+
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
@@ -266,7 +274,7 @@ private fun DarkAssistantApp(
 
         Scaffold(
             containerColor = ObsidianVoid,
-            contentWindowInsets = WindowInsets.safeDrawing,
+            contentWindowInsets = WindowInsets.safeDrawing.exclude(WindowInsets.ime),
             snackbarHost = {
                 SnackbarHost(hostState = snackbarHostState) { data ->
                     Snackbar(
@@ -277,7 +285,7 @@ private fun DarkAssistantApp(
                 }
             },
             bottomBar = {
-                if (!useRail) {
+                if (!useRail && !isImeVisible) {
                     Column {
                         Box(
                             modifier = Modifier
@@ -335,6 +343,8 @@ private fun DarkAssistantApp(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
+                    .consumeWindowInsets(innerPadding)
+                    .imePadding()
             ) {
                 if (useRail) {
                     NavigationRail(
@@ -424,6 +434,7 @@ private fun DarkAssistantApp(
                             state = imageStudioState,
                             onPromptChange = viewModel::updateImagePrompt,
                             onSelectAspect = viewModel::selectImageAspect,
+                            onSelectEngine = viewModel::selectImageEngine,
                             onReferenceImagePicked = viewModel::setReferenceImage,
                             onGenerateClick = { viewModel.generateImageWithNanoBanana() },
                             onSelectRecent = viewModel::selectRecentImage,
