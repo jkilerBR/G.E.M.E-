@@ -86,7 +86,7 @@ class AssistantCoreRobolectricTest {
     }
 
     @Test
-    fun `skills catalog exposes zero SK- codes and includes Nano Banana image generation`() {
+    fun `skills catalog exposes zero SK- codes and includes image generation`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val engine = com.example.skills.GemeSkillsEngine(context)
         assertTrue(engine.catalog.all { !it.code.contains("SK-") && it.code.isBlank() })
@@ -175,7 +175,8 @@ class AssistantCoreRobolectricTest {
         // Verify latency-optimized model routing constants
         assertEquals("gemini-3.5-flash-lite", com.example.ai.PRIMARY_MODEL)
         assertEquals("gemini-4-hydrogen", com.example.ai.FALLBACK_MODEL)
-        assertEquals("gemini-nano-banana-2.1", com.example.ai.NANO_BANANA_IMAGE_MODEL)
+        assertEquals("pollinations-free", com.example.ai.FREE_IMAGE_MODEL_ID)
+        assertEquals("aihorde-free", com.example.ai.FREE_IMAGE_FALLBACK_MODEL_ID)
         assertTrue(com.example.ai.PRIMARY_TIMEOUT_MS <= 15_000L)
         assertEquals("480ms", com.example.ai.DarkAiRepository.formatLatency(480L))
         assertEquals("2,4s", com.example.ai.DarkAiRepository.formatLatency(2_420L))
@@ -255,5 +256,18 @@ class AssistantCoreRobolectricTest {
 
         assertEquals(768 to 432, com.example.ai.FreeImageRepository.dimensionsFor(com.example.model.ImageAspectOption.LANDSCAPE))
         assertEquals(432 to 768, com.example.ai.FreeImageRepository.dimensionsFor(com.example.model.ImageAspectOption.PORTRAIT))
+
+        val (hw, hh) = com.example.ai.FreeImageRepository.hordeDimensionsFor(com.example.model.ImageAspectOption.LANDSCAPE)
+        assertTrue(hw % 64 == 0 && hh % 64 == 0)
+        val hordeBody = com.example.ai.FreeImageRepository.buildAiHordeRequestBody("foto de banana", com.example.model.ImageAspectOption.SQUARE)
+        assertEquals("foto de banana", hordeBody.getString("prompt"))
+        assertEquals(512, hordeBody.getJSONObject("params").getInt("width"))
+        assertEquals(512, hordeBody.getJSONObject("params").getInt("height"))
+
+        val statusJson = org.json.JSONObject("""{"done":true,"generations":[{"img":"https://r2.stablehorde.net/sample.webp"}]}""")
+        assertEquals(
+            "https://r2.stablehorde.net/sample.webp",
+            com.example.ai.FreeImageRepository.extractAiHordeImageRef(statusJson)
+        )
     }
 }

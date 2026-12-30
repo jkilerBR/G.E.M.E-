@@ -1,22 +1,15 @@
 package com.example.ai
 
-import android.graphics.Bitmap
 import android.util.Log
 import com.example.model.DeviceTelemetry
-import com.example.model.ImageAspectOption
 import com.example.model.PersonaSettings
 import com.example.model.SkillExecutionResult
 import com.google.firebase.Firebase
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
-import com.google.firebase.ai.type.AspectRatio
 import com.google.firebase.ai.type.Content
-import com.google.firebase.ai.type.ImageConfig
-import com.google.firebase.ai.type.ImagePart
-import com.google.firebase.ai.type.ImageSize
 import com.google.firebase.ai.type.QuotaExceededException
 import com.google.firebase.ai.type.RequestTimeoutException
-import com.google.firebase.ai.type.ResponseModality
 import com.google.firebase.ai.type.ServerException
 import com.google.firebase.ai.type.ThinkingLevel
 import com.google.firebase.ai.type.content
@@ -34,11 +27,9 @@ private const val TAG = "DarkAiRepository"
 // Latency-optimized routing: fast flash-lite first for real-time voice/text, hydrogen as fallback.
 internal const val PRIMARY_MODEL = "gemini-3.5-flash-lite"
 internal const val FALLBACK_MODEL = "gemini-4-hydrogen"
-internal const val NANO_BANANA_IMAGE_MODEL = "gemini-nano-banana-2.1"
 
 internal const val PRIMARY_TIMEOUT_MS = 12_000L
 internal const val FALLBACK_TIMEOUT_MS = 25_000L
-internal const val IMAGE_TIMEOUT_MS = 60_000L
 
 private val TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:429|503|504)\\b")
 private val NON_TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:400|401|403)\\b")
@@ -65,16 +56,9 @@ data class AiReplyResult(
     val totalMs: Long
 )
 
-data class ImageGenerationResult(
-    val bitmap: Bitmap,
-    val elapsedMs: Long,
-    val modelUsed: String
-)
-
 class DarkAiRepository {
 
     private val modelCache = ConcurrentHashMap<String, GenerativeModel>()
-    private val imageModelCache = ConcurrentHashMap<ImageAspectOption, GenerativeModel>()
 
     internal fun buildSystemInstructionText(settings: PersonaSettings): String = """
         Você é a IA das Trevas, assistente virtual criada pela empresa GEME (Gênese Estratégica de Mentes Eclipsadas).
@@ -134,26 +118,6 @@ class DarkAiRepository {
         }
     }
 
-    private fun getOrCreateImageModel(aspect: ImageAspectOption): GenerativeModel {
-        return imageModelCache.getOrPut(aspect) {
-            val sdkAspect = when (aspect) {
-                ImageAspectOption.SQUARE -> AspectRatio.SQUARE_1x1
-                ImageAspectOption.LANDSCAPE -> AspectRatio.LANDSCAPE_16x9
-                ImageAspectOption.PORTRAIT -> AspectRatio.PORTRAIT_9x16
-            }
-            Firebase.ai.generativeModel(
-                modelName = NANO_BANANA_IMAGE_MODEL,
-                generationConfig = generationConfig {
-                    responseModalities = listOf(ResponseModality.IMAGE)
-                    imageConfig = ImageConfig.builder()
-                        .setAspectRatio(sdkAspect)
-                        .setImageSize(ImageSize.SIZE_1K)
-                        .build()
-                }
-            )
-        }
-    }
-
     suspend fun streamReply(
         userMessage: String,
         conversationHistory: List<Content>,
@@ -204,39 +168,6 @@ class DarkAiRepository {
                 totalMs = totalMs
             )
         }
-    }
-
-    suspend fun generateImage(
-        prompt: String,
-        aspect: ImageAspectOption,
-        referenceBitmap: Bitmap? = null
-    ): ImageGenerationResult {
-        val model = getOrCreateImageModel(aspect)
-        val startedNs = System.nanoTime()
-        val response = withTimeout(IMAGE_TIMEOUT_MS) {
-            if (referenceBitmap != null) {
-                model.generateContent(
-                    content {
-                        image(referenceBitmap)
-                        text(prompt)
-                    }
-                )
-            } else {
-                model.generateContent(prompt)
-            }
-        }
-        val imagePart = response.candidates.firstOrNull()
-            ?.content?.parts?.filterIsInstance<ImagePart>()
-            ?.firstOrNull()
-        val bitmap = imagePart?.image
-            ?: throw IllegalStateException("O modelo Gemini Nano Banana não retornou uma imagem para este pedido.")
-        val elapsedMs = (System.nanoTime() - startedNs) / 1_000_000L
-        Log.d(TAG, "Image generated model=$NANO_BANANA_IMAGE_MODEL elapsedMs=$elapsedMs aspect=${aspect.label}")
-        return ImageGenerationResult(
-            bitmap = bitmap,
-            elapsedMs = elapsedMs,
-            modelUsed = NANO_BANANA_IMAGE_MODEL
-        )
     }
 
     internal fun isTransientAiFailure(e: Exception): Boolean {

@@ -434,9 +434,7 @@ private fun DarkAssistantApp(
                             state = imageStudioState,
                             onPromptChange = viewModel::updateImagePrompt,
                             onSelectAspect = viewModel::selectImageAspect,
-                            onSelectEngine = viewModel::selectImageEngine,
-                            onReferenceImagePicked = viewModel::setReferenceImage,
-                            onGenerateClick = { viewModel.generateImageWithNanoBanana() },
+                            onGenerateClick = { viewModel.generateImage() },
                             onSelectRecent = viewModel::selectRecentImage,
                             onShowMessage = showMessage
                         )

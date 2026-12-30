@@ -146,7 +146,7 @@ class GemeSkillsEngine(private val context: Context) {
         SkillDefinition(
             id = "generate_image",
             title = "Gerar Imagem",
-            description = "Cria artes grátis ou com Nano Banana.",
+            description = "Cria artes gratuitas com IA.",
             exampleCommand = "Gerar imagem de um castelo sombrio roxo",
             category = SkillCategory.GOOGLE,
             code = ""
