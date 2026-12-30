@@ -1,0 +1,63 @@
+<resources>
+    <string name="app_name">IA das Trevas</string>
+    <string name="brand_company">G.E.M.E</string>
+    <string name="brand_company_full">Gênese Estratégica de Mentes Eclipsadas</string>
+    <string name="brand_tagline">Protocolo Sombrio Ativo</string>
+
+    <string name="nav_core">Núcleo</string>
+    <string name="nav_history">Histórico</string>
+    <string name="nav_skills">Skills</string>
+    <string name="nav_persona">Persona</string>
+
+    <string name="status_idle">AGUARDANDO</string>
+    <string name="status_listening">OUVINDO</string>
+    <string name="status_thinking">PROCESSANDO</string>
+    <string name="status_speaking">FALANDO</string>
+    <string name="status_error">FALHA</string>
+
+    <string name="orb_content_description">Núcleo da IA das Trevas. Toque para falar.</string>
+    <string name="geme_emblem_content_description">Emblema corporativo da G.E.M.E</string>
+    <string name="hint_command_input">Digite ou fale um comando…</string>
+    <string name="cd_send_command">Enviar comando</string>
+    <string name="cd_voice_mic">Ativar reconhecimento de voz</string>
+    <string name="cd_stop_voice">Parar escuta ou fala</string>
+    <string name="cd_toggle_tts">Alternar leitura por voz</string>
+    <string name="cd_open_assistant">Abrir Google Assistente</string>
+    <string name="cd_replay_speech">Ouvir resposta novamente</string>
+    <string name="cd_copy_response">Copiar resposta</string>
+    <string name="cd_delete_record">Excluir registro</string>
+    <string name="cd_clear_history">Limpar histórico</string>
+
+    <string name="perm_mic_rationale">Permita o microfone para que a IA das Trevas ouça suas súplicas por voz.</string>
+    <string name="perm_mic_action">Permitir microfone</string>
+    <string name="voice_not_available">Reconhecimento de voz integrado indisponível neste dispositivo. Use a entrada de texto ou o botão do sistema.</string>
+    <string name="voice_copied">Resposta copiada para a área de transferência.</string>
+
+    <string name="history_search_hint">Buscar comandos ou respostas…</string>
+    <string name="history_empty_title">Silêncio no abismo</string>
+    <string name="history_empty_subtitle">Seus comandos de voz e as respostas sarcásticas da G.E.M.E aparecerão aqui.</string>
+    <string name="history_clear_title">Apagar registros?</string>
+    <string name="history_clear_body">Todo o histórico local de comandos e respostas será permanentemente apagado.</string>
+    <string name="action_cancel">Cancelar</string>
+    <string name="action_confirm_clear">Apagar tudo</string>
+    <string name="action_retry">Tentar novamente</string>
+    <string name="action_execute">Executar</string>
+    <string name="action_test_voice">Testar Voz</string>
+
+    <string name="persona_section_sarcasm">Nível de Sarcasmo</string>
+    <string name="persona_section_archetype">Arquétipo G.E.M.E</string>
+    <string name="persona_section_voice">Síntese de Voz</string>
+    <string name="persona_auto_speak">Responder em voz alta automaticamente</string>
+    <string name="persona_pitch_label">Tom da voz</string>
+    <string name="persona_rate_label">Velocidade da fala</string>
+    <string name="persona_about_title">Divisão Neural G.E.M.E</string>
+    <string name="persona_about_body">A IA das Trevas é a unidade de assistência sarcástica da G.E.M.E, impulsionada por Firebase AI Logic (Gemini) com reconhecimento de voz local e execução de comandos Android.</string>
+    <string name="persona_engine_label">Motor de IA: Gemini via Firebase AI Logic</string>
+
+    <string name="skills_telemetry_title">Telemetria do Dispositivo</string>
+    <string name="skills_battery_label">Bateria</string>
+    <string name="skills_time_label">Horário</string>
+    <string name="skills_torch_label">Lanterna</string>
+    <string name="skills_torch_on">Ligada</string>
+    <string name="skills_torch_off">Desligada</string>
+</resources>

@@ -1,0 +1,6 @@
+{
+  "name": "IA das Trevas",
+  "description": "Assistente virtual de voz com persona sombria e sarcástica da G.E.M.E, impulsionada por IA Gemini.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
