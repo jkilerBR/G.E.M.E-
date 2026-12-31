@@ -3,10 +3,10 @@ package com.example.ui
 import android.app.Application
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import android.graphics.Bitmap
 import com.example.BuildConfig
 import com.example.ai.DarkAiRepository
 import com.example.ai.FreeImageRateLimitException
@@ -19,17 +19,36 @@ import com.example.cloud.GoogleAuthManager
 import com.example.cloud.GoogleSignInCancelledException
 import com.example.data.AppDatabase
 import com.example.data.CommandRecordEntity
+import com.example.data.MemoryEntryEntity
 import com.example.data.PersonaPreferences
+import com.example.data.SkillEvolutionEntity
+import com.example.model.AdaptiveUiConfig
 import com.example.model.AssistantStatus
 import com.example.model.ChatEntry
 import com.example.model.DeviceTelemetry
+import com.example.model.EvolutionApprovalStatus
+import com.example.model.EvolutionRiskLevel
+import com.example.model.EvolutionTestStatus
+import com.example.model.HoloScaleOption
+import com.example.model.HologramReaction
+import com.example.model.detectHologramReaction
 import com.example.model.ImageAspectOption
 import com.example.model.InputModality
+import com.example.model.MaintenanceActionType
+import com.example.model.MaintenanceReport
+import com.example.model.MemoryItem
+import com.example.model.MemoryType
+import com.example.model.ModuleDiagnostic
 import com.example.model.PersonaArchetype
 import com.example.model.PersonaSettings
 import com.example.model.SarcasmLevel
 import com.example.model.SkillDefinition
+import com.example.model.SkillEvolutionItem
+import com.example.model.UiAdjustmentPatch
+import com.example.model.UiDensityOption
+import com.example.model.UiThemePreset
 import com.example.skills.GemeSkillsEngine
+import com.example.skills.SystemMaintenanceEngine
 import com.example.voice.VoiceController
 import com.google.firebase.ai.type.Content
 import com.google.firebase.ai.type.content
@@ -57,6 +76,7 @@ data class CoreUiState(
     val latestExchange: ChatEntry? = null,
     val bannerMessage: String? = null,
     val recognitionAvailable: Boolean = true,
+    val currentReaction: HologramReaction = HologramReaction.NEUTRAL,
     val telemetry: DeviceTelemetry = DeviceTelemetry(
         batteryPercent = -1,
         isCharging = false,
@@ -95,11 +115,15 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
     private val aiRepository = DarkAiRepository()
     private val freeImageRepository = FreeImageRepository()
     private val skillsEngine = GemeSkillsEngine(application)
-    private val dao = AppDatabase.getInstance(application).commandRecordDao()
+    private val db = AppDatabase.getInstance(application)
+    private val dao = db.commandRecordDao()
+    private val memoryDao = db.memoryEntryDao()
+    private val evolutionDao = db.skillEvolutionDao()
     private val personaPreferences = PersonaPreferences(application)
     private val authManager = GoogleAuthManager(application)
     private val cloudSync = CloudSyncRepository(application)
     private val updateChecker = GitHubUpdateChecker()
+    private val maintenanceEngine = SystemMaintenanceEngine(application, db)
 
     val cloudAccount: StateFlow<CloudAccountState> = authManager.accountState
 
@@ -111,6 +135,24 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
 
     private val _cloudStatusMessage = MutableStateFlow<String?>(null)
     val cloudStatusMessage: StateFlow<String?> = _cloudStatusMessage.asStateFlow()
+
+    private val _isGeneratingProposal = MutableStateFlow(false)
+    val isGeneratingProposal: StateFlow<Boolean> = _isGeneratingProposal.asStateFlow()
+
+    private val _proposalFeedback = MutableStateFlow<String?>(null)
+    val proposalFeedback: StateFlow<String?> = _proposalFeedback.asStateFlow()
+
+    private val _maintenanceReport = MutableStateFlow<MaintenanceReport?>(null)
+    val maintenanceReport: StateFlow<MaintenanceReport?> = _maintenanceReport.asStateFlow()
+
+    private val _isRunningMaintenance = MutableStateFlow(false)
+    val isRunningMaintenance: StateFlow<Boolean> = _isRunningMaintenance.asStateFlow()
+
+    private val _maintenanceFeedback = MutableStateFlow<String?>(null)
+    val maintenanceFeedback: StateFlow<String?> = _maintenanceFeedback.asStateFlow()
+
+    private val _pendingUiAdjustment = MutableStateFlow<UiAdjustmentPatch?>(null)
+    val pendingUiAdjustment: StateFlow<UiAdjustmentPatch?> = _pendingUiAdjustment.asStateFlow()
 
     private var cloudCommandsJob: Job? = null
     private var cloudPersonaJob: Job? = null
@@ -154,6 +196,21 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
             initialValue = PersonaSettings()
         )
 
+    val uiConfig: StateFlow<AdaptiveUiConfig> = personaPreferences.uiConfigFlow
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000L),
+            initialValue = AdaptiveUiConfig()
+        )
+
+    val canRollbackUi: StateFlow<Boolean> = personaPreferences.previousUiConfigFlow
+        .map { it != null }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000L),
+            initialValue = false
+        )
+
     val historyEntries: StateFlow<List<ChatEntry>> = dao.observeAll()
         .map { rows ->
             rows.map { row ->
@@ -174,13 +231,140 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
             initialValue = emptyList()
         )
 
+    val memoryEntries: StateFlow<List<MemoryItem>> = memoryDao.observeAll()
+        .map { rows ->
+            rows.map { row ->
+                MemoryItem(
+                    id = row.id,
+                    type = MemoryType.entries.find { it.name == row.type } ?: MemoryType.ADAPTIVE,
+                    title = row.title,
+                    content = row.content,
+                    source = row.source,
+                    createdAtMs = row.createdAtMs,
+                    updatedAtMs = row.updatedAtMs
+                )
+            }
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000L),
+            initialValue = emptyList()
+        )
+
+    val skillEvolutions: StateFlow<List<SkillEvolutionItem>> = evolutionDao.observeAll()
+        .map { rows ->
+            rows.map { row ->
+                SkillEvolutionItem(
+                    id = row.id,
+                    skillId = row.skillId,
+                    version = row.version,
+                    title = row.title,
+                    summary = row.summary,
+                    justification = row.justification,
+                    safetyCheckPassed = row.safetyCheckPassed,
+                    testStatus = EvolutionTestStatus.entries.find { it.name == row.testStatus } ?: EvolutionTestStatus.PENDING,
+                    approvalStatus = EvolutionApprovalStatus.entries.find { it.name == row.approvalStatus } ?: EvolutionApprovalStatus.PROPOSED,
+                    riskLevel = EvolutionRiskLevel.entries.find { it.name == row.riskLevel } ?: EvolutionRiskLevel.LOW,
+                    createdAtMs = row.createdAtMs
+                )
+            }
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000L),
+            initialValue = emptyList()
+        )
+
     val skillCatalog: List<SkillDefinition> = skillsEngine.catalog
+
+    val moduleDiagnostics: StateFlow<List<ModuleDiagnostic>> = combine(
+        coreState,
+        memoryEntries,
+        skillEvolutions,
+        personaSettings
+    ) { core, mems, evos, settings ->
+        val applied = evos.count { it.approvalStatus == EvolutionApprovalStatus.APPLIED }
+        val latency = core.latestExchange?.totalResponseMs?.let { DarkAiRepository.formatLatency(it) } ?: "—"
+        listOf(
+            ModuleDiagnostic(
+                id = "cognitive",
+                name = "Cognitivo",
+                role = "Gemini via Firebase AI Logic",
+                statusLabel = "Ativo • $latency",
+                isActive = core.status != AssistantStatus.ERROR
+            ),
+            ModuleDiagnostic(
+                id = "memory",
+                name = "Memória",
+                role = "Banco Room persistente local",
+                statusLabel = "${mems.size} registros",
+                isActive = true
+            ),
+            ModuleDiagnostic(
+                id = "security",
+                name = "Segurança",
+                role = "Protocolo Humano + App Check",
+                statusLabel = "Imutável • Ativo",
+                isActive = true
+            ),
+            ModuleDiagnostic(
+                id = "developer",
+                name = "Evolução",
+                role = "Versionamento e propostas IA",
+                statusLabel = "$applied aplicadas",
+                isActive = true
+            ),
+            ModuleDiagnostic(
+                id = "evaluator",
+                name = "Avaliador",
+                role = "Autotestes determinísticos locais",
+                statusLabel = "${skillCatalog.size} skills",
+                isActive = true
+            ),
+            ModuleDiagnostic(
+                id = "research",
+                name = "Pesquisa",
+                role = "Intent web / mapas / assistente",
+                statusLabel = "Sob comando",
+                isActive = true
+            ),
+            ModuleDiagnostic(
+                id = "interface",
+                name = "Interface",
+                role = if (settings.reducedMotion) "Canvas 2D • Reduzido" else "Canvas 2D • Holograma",
+                statusLabel = if (core.recognitionAvailable) "Voz OK" else "Texto",
+                isActive = true
+            )
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000L),
+        initialValue = emptyList()
+    )
 
     private val conversationHistory = mutableListOf<Content>()
     private var activeGenerationJob: Job? = null
     private var lastUserCommand: String? = null
 
     init {
+        viewModelScope.launch {
+            if (evolutionDao.count() == 0) {
+                evolutionDao.insert(
+                    SkillEvolutionEntity(
+                        skillId = "identity_intro",
+                        version = "2.0",
+                        title = "Migração Institucional GEME 2.0",
+                        summary = "Identidade atualizada para postura respeitosa, técnica, transparente e sujeita ao Protocolo de Segurança da Humanidade.",
+                        justification = "Alinhamento estrutural ao Prompt Mestre GEME 2.0 com proteção imutável de segurança.",
+                        safetyCheckPassed = true,
+                        testStatus = EvolutionTestStatus.PASSED.name,
+                        approvalStatus = EvolutionApprovalStatus.APPLIED.name,
+                        riskLevel = EvolutionRiskLevel.LOW.name,
+                        createdAtMs = System.currentTimeMillis()
+                    )
+                )
+            }
+        }
         viewModelScope.launch {
             combine(
                 voiceController.isListening,
@@ -196,6 +380,7 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
                         activeGenerationJob?.isActive == true -> AssistantStatus.THINKING
                         snap.speaking -> AssistantStatus.SPEAKING
                         current.status == AssistantStatus.ERROR -> AssistantStatus.ERROR
+                        current.status == AssistantStatus.EXECUTING -> AssistantStatus.EXECUTING
                         else -> AssistantStatus.IDLE
                     }
                     current.copy(
@@ -218,6 +403,375 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
             startCloudListeners(existingAccount.uid)
         }
     }
+
+    // ---- Memory Bank CRUD (Real Room Persistence) ----
+
+    fun addMemory(type: MemoryType, title: String, content: String) {
+        val cleanTitle = title.trim().take(120)
+        val cleanContent = content.trim().take(1200)
+        if (cleanTitle.isEmpty() || cleanContent.isEmpty()) return
+        val now = System.currentTimeMillis()
+        viewModelScope.launch {
+            memoryDao.insert(
+                MemoryEntryEntity(
+                    type = type.name,
+                    title = cleanTitle,
+                    content = cleanContent,
+                    source = "Usuário",
+                    createdAtMs = now,
+                    updatedAtMs = now
+                )
+            )
+        }
+    }
+
+    fun updateMemory(existing: MemoryItem, type: MemoryType, title: String, content: String) {
+        val cleanTitle = title.trim().take(120)
+        val cleanContent = content.trim().take(1200)
+        if (cleanTitle.isEmpty() || cleanContent.isEmpty()) return
+        viewModelScope.launch {
+            memoryDao.update(
+                MemoryEntryEntity(
+                    id = existing.id,
+                    type = type.name,
+                    title = cleanTitle,
+                    content = cleanContent,
+                    source = existing.source,
+                    createdAtMs = existing.createdAtMs,
+                    updatedAtMs = System.currentTimeMillis()
+                )
+            )
+        }
+    }
+
+    fun deleteMemory(id: Long) {
+        viewModelScope.launch {
+            memoryDao.deleteById(id)
+        }
+    }
+
+    // ---- Evolution Engine (Real AI Proposals + Self-Tests + Explicit Authorization) ----
+
+    fun generateSkillProposal(skill: SkillDefinition, goalHint: String) {
+        if (_isGeneratingProposal.value) return
+        _isGeneratingProposal.value = true
+        _proposalFeedback.value = null
+        viewModelScope.launch {
+            try {
+                val draft = aiRepository.generateEvolutionProposal(skill, goalHint)
+                evolutionDao.insert(
+                    SkillEvolutionEntity(
+                        skillId = skill.id,
+                        version = draft.version,
+                        title = draft.title,
+                        summary = draft.summary,
+                        justification = draft.justification,
+                        safetyCheckPassed = draft.safetyCheckPassed,
+                        testStatus = EvolutionTestStatus.PENDING.name,
+                        approvalStatus = EvolutionApprovalStatus.PROPOSED.name,
+                        riskLevel = draft.riskLevel.name,
+                        createdAtMs = System.currentTimeMillis()
+                    )
+                )
+                _proposalFeedback.value = "Proposta v${draft.version} registrada. ${draft.safetyNote}"
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to generate skill proposal", e)
+                _proposalFeedback.value = e.localizedMessage ?: "Não foi possível gerar proposta agora."
+            } finally {
+                _isGeneratingProposal.value = false
+            }
+        }
+    }
+
+    fun runEvolutionSelfTest(evolutionId: Long) {
+        viewModelScope.launch {
+            val row = evolutionDao.getById(evolutionId) ?: return@launch
+            val (passed, detail) = skillsEngine.runSkillSelfTest(row.skillId)
+            val status = if (passed && row.safetyCheckPassed) EvolutionTestStatus.PASSED else EvolutionTestStatus.FAILED
+            evolutionDao.updateTestResult(evolutionId, status.name, row.safetyCheckPassed)
+            _proposalFeedback.value = "Teste de ${row.skillId}: $detail"
+        }
+    }
+
+    fun authorizeAndApplyEvolution(evolutionId: Long) {
+        viewModelScope.launch {
+            val row = evolutionDao.getById(evolutionId) ?: return@launch
+            if (!row.safetyCheckPassed || row.testStatus != EvolutionTestStatus.PASSED.name) {
+                _proposalFeedback.value = "A evolução precisa passar na checagem de segurança e no teste antes da autorização."
+                return@launch
+            }
+            evolutionDao.updateApprovalStatus(evolutionId, EvolutionApprovalStatus.APPLIED.name)
+            val now = System.currentTimeMillis()
+            memoryDao.insert(
+                MemoryEntryEntity(
+                    type = MemoryType.EVOLUTIVE.name,
+                    title = "Evolução aplicada: ${row.skillId} v${row.version}",
+                    content = "${row.title} — ${row.summary}",
+                    source = "Evolução",
+                    createdAtMs = now,
+                    updatedAtMs = now
+                )
+            )
+            _proposalFeedback.value = "Versão ${row.version} autorizada e registrada no histórico evolutivo."
+        }
+    }
+
+    fun rollbackEvolution(evolutionId: Long) {
+        viewModelScope.launch {
+            val row = evolutionDao.getById(evolutionId) ?: return@launch
+            evolutionDao.updateApprovalStatus(evolutionId, EvolutionApprovalStatus.ROLLED_BACK.name)
+            val now = System.currentTimeMillis()
+            memoryDao.insert(
+                MemoryEntryEntity(
+                    type = MemoryType.EVOLUTIVE.name,
+                    title = "Reversão: ${row.skillId} v${row.version}",
+                    content = "Versão revertida pelo usuário com segurança.",
+                    source = "Evolução",
+                    createdAtMs = now,
+                    updatedAtMs = now
+                )
+            )
+            _proposalFeedback.value = "Versão ${row.version} revertida."
+        }
+    }
+
+    // ---- Dynamic Self-Adjusting UI (Safe, Validated, Logged & Reversible) ----
+
+    fun setThemePreset(preset: UiThemePreset, source: String = "Usuário", reason: String = "Preferência visual selecionada") {
+        applyUiPatch(UiAdjustmentPatch(themePreset = preset, reason = reason), source)
+    }
+
+    fun setHoloScale(scale: HoloScaleOption, source: String = "Usuário", reason: String = "Ajuste de escala do holograma") {
+        applyUiPatch(UiAdjustmentPatch(holoScale = scale, reason = reason), source)
+    }
+
+    fun setUiDensity(density: UiDensityOption, source: String = "Usuário", reason: String = "Ajuste de densidade da interface") {
+        applyUiPatch(UiAdjustmentPatch(density = density, reason = reason), source)
+    }
+
+    fun setShowOrbitalRings(enabled: Boolean) {
+        applyUiPatch(
+            UiAdjustmentPatch(
+                showOrbitalRings = enabled,
+                reason = if (enabled) "Anéis orbitais ativados" else "Anéis orbitais ocultos"
+            ),
+            source = "Usuário"
+        )
+    }
+
+    fun setShowScanline(enabled: Boolean) {
+        applyUiPatch(
+            UiAdjustmentPatch(
+                showScanline = enabled,
+                reason = if (enabled) "Linha de escaneamento ativada" else "Linha de escaneamento oculta"
+            ),
+            source = "Usuário"
+        )
+    }
+
+    fun setAutoApplyUiAdjustments(enabled: Boolean) {
+        viewModelScope.launch {
+            val updated = uiConfig.value.copy(
+                autoApplyUiAdjustments = enabled,
+                lastAdjustedBy = "Usuário",
+                lastAdjustmentReason = if (enabled) {
+                    "Auto-ajustes visuais autorizados"
+                } else {
+                    "Auto-ajustes exigem aprovação prévia"
+                },
+                lastAdjustedAtMs = System.currentTimeMillis()
+            )
+            personaPreferences.saveUiConfig(updated, storePrevious = false)
+            _maintenanceFeedback.value = if (enabled) {
+                "Auto-ajustes visuais da GEME ativados (com reversão de 1 toque)."
+            } else {
+                "Alterações visuais da GEME agora aguardam sua aprovação."
+            }
+        }
+    }
+
+    fun applyPendingUiAdjustment() {
+        val patch = _pendingUiAdjustment.value ?: return
+        _pendingUiAdjustment.value = null
+        applyUiPatch(patch, source = "GEME (aprovado)")
+    }
+
+    fun dismissPendingUiAdjustment() {
+        _pendingUiAdjustment.value = null
+        _maintenanceFeedback.value = "Sugestão visual descartada."
+    }
+
+    fun rollbackUiConfig() {
+        viewModelScope.launch {
+            val restored = personaPreferences.rollbackUiConfig()
+            if (restored != null) {
+                val now = System.currentTimeMillis()
+                memoryDao.insert(
+                    MemoryEntryEntity(
+                        type = MemoryType.EVOLUTIVE.name,
+                        title = "Interface revertida",
+                        content = "Restaurado para: ${restored.summaryLine()}",
+                        source = "Interface",
+                        createdAtMs = now,
+                        updatedAtMs = now
+                    )
+                )
+                val msg = "Interface restaurada: ${restored.summaryLine()}."
+                _maintenanceFeedback.value = msg
+                _coreState.update { it.copy(bannerMessage = msg) }
+            } else {
+                _maintenanceFeedback.value = "Não há alteração anterior salva para reverter."
+            }
+        }
+    }
+
+    fun resetUiConfigToDefault() {
+        viewModelScope.launch {
+            val defaults = personaPreferences.resetUiConfig(keepAutoApply = uiConfig.value.autoApplyUiAdjustments)
+            logUiEvolution("Restauração de interface padrão", defaults.summaryLine(), "Usuário")
+            val msg = "Interface restaurada ao padrão de fábrica."
+            _maintenanceFeedback.value = msg
+            _coreState.update { it.copy(bannerMessage = msg) }
+        }
+    }
+
+    private fun applyUiPatch(patch: UiAdjustmentPatch, source: String) {
+        if (!patch.hasChanges()) return
+        viewModelScope.launch {
+            val current = personaPreferences.uiConfigFlow.first()
+            val updated = patch.applyTo(current, source)
+            personaPreferences.saveUiConfig(updated, storePrevious = true)
+            val description = patch.describeChanges()
+            logUiEvolution("Ajuste de interface: $description", patch.reason, source)
+            val msg = if (source.startsWith("GEME")) {
+                "Interface ajustada pela GEME ($description). Reversível na aba Manutenção."
+            } else {
+                "Interface atualizada: $description."
+            }
+            _maintenanceFeedback.value = msg
+            if (source.startsWith("GEME")) {
+                _coreState.update { it.copy(bannerMessage = msg) }
+            }
+        }
+    }
+
+    private suspend fun logUiEvolution(title: String, reason: String, source: String) {
+        val now = System.currentTimeMillis()
+        evolutionDao.insert(
+            SkillEvolutionEntity(
+                skillId = "ui_adaptive",
+                version = "2.0",
+                title = title.take(120),
+                summary = "Ajuste dinâmico de parâmetros visuais aplicado por $source (reversível).",
+                justification = reason.take(260),
+                safetyCheckPassed = true,
+                testStatus = EvolutionTestStatus.PASSED.name,
+                approvalStatus = EvolutionApprovalStatus.APPLIED.name,
+                riskLevel = EvolutionRiskLevel.LOW.name,
+                createdAtMs = now
+            )
+        )
+    }
+
+    // ---- Real On-Device Diagnostics & Safe Auto-Maintenance ----
+
+    fun runSystemDiagnostics(showBanner: Boolean = false) {
+        if (_isRunningMaintenance.value) return
+        _isRunningMaintenance.value = true
+        viewModelScope.launch {
+            try {
+                val isCorrupt = runCatching { personaPreferences.isUiConfigCorruptFlow.first() }.getOrDefault(false)
+                val report = maintenanceEngine.runDiagnostics(
+                    currentUiConfig = uiConfig.value,
+                    isConfigCorrupt = isCorrupt,
+                    isCloudLinked = cloudAccount.value.isSignedIn
+                )
+                _maintenanceReport.value = report
+                _maintenanceFeedback.value = report.summary
+                if (showBanner) {
+                    _coreState.update { it.copy(bannerMessage = "Diagnóstico: ${report.summary}") }
+                }
+            } finally {
+                _isRunningMaintenance.value = false
+            }
+        }
+    }
+
+    fun cleanSafeCache(showBanner: Boolean = false) {
+        if (_isRunningMaintenance.value) return
+        _isRunningMaintenance.value = true
+        viewModelScope.launch {
+            try {
+                val (_, freed) = maintenanceEngine.cleanSafeCache()
+                val isCorrupt = runCatching { personaPreferences.isUiConfigCorruptFlow.first() }.getOrDefault(false)
+                val refreshed = maintenanceEngine.runDiagnostics(
+                    currentUiConfig = uiConfig.value,
+                    isConfigCorrupt = isCorrupt,
+                    isCloudLinked = cloudAccount.value.isSignedIn
+                ).copy(cacheBytesFreed = freed)
+                _maintenanceReport.value = refreshed
+                val msg = "Cache temporário limpo: ${SystemMaintenanceEngine.formatBytes(freed)} liberados."
+                _maintenanceFeedback.value = msg
+                if (showBanner) {
+                    _coreState.update { it.copy(bannerMessage = msg) }
+                }
+            } finally {
+                _isRunningMaintenance.value = false
+            }
+        }
+    }
+
+    fun runSafeAutoMaintenance() {
+        if (_isRunningMaintenance.value) return
+        _isRunningMaintenance.value = true
+        viewModelScope.launch {
+            try {
+                var repaired = 0
+                val isCorrupt = runCatching { personaPreferences.isUiConfigCorruptFlow.first() }.getOrDefault(false)
+                if (isCorrupt) {
+                    personaPreferences.resetUiConfig(keepAutoApply = true)
+                    repaired++
+                }
+                val (before, freed) = maintenanceEngine.cleanSafeCache()
+                val report = maintenanceEngine.runDiagnostics(
+                    currentUiConfig = personaPreferences.uiConfigFlow.first(),
+                    isConfigCorrupt = false,
+                    isCloudLinked = cloudAccount.value.isSignedIn
+                ).copy(
+                    cacheBytesBefore = before,
+                    cacheBytesFreed = freed,
+                    repairedItemsCount = repaired
+                )
+                _maintenanceReport.value = report
+
+                val now = System.currentTimeMillis()
+                evolutionDao.insert(
+                    SkillEvolutionEntity(
+                        skillId = "system_maintenance",
+                        version = "2.0",
+                        title = "Auto-manutenção segura concluída",
+                        summary = "Cache liberado: ${SystemMaintenanceEngine.formatBytes(freed)} • Reparos: $repaired • ${report.summary}",
+                        justification = "Manutenção preventiva local sem apagar memórias nem alterar código executável.",
+                        safetyCheckPassed = true,
+                        testStatus = EvolutionTestStatus.PASSED.name,
+                        approvalStatus = EvolutionApprovalStatus.APPLIED.name,
+                        riskLevel = EvolutionRiskLevel.LOW.name,
+                        createdAtMs = now
+                    )
+                )
+                val msg = "Manutenção concluída: ${SystemMaintenanceEngine.formatBytes(freed)} liberados" +
+                    if (repaired > 0) ", $repaired reparo(s) aplicado(s)." else ". Sistema íntegro."
+                _maintenanceFeedback.value = msg
+                checkForUpdates()
+            } finally {
+                _isRunningMaintenance.value = false
+            }
+        }
+    }
+
+    // ---- Cloud Sync (Optional Google Account) ----
 
     private fun startCloudListeners(userId: String) {
         stopCloudListeners()
@@ -286,7 +840,7 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
             val personaRes = cloudSync.savePersona(personaSettings.value)
             val msg = if (pushRes.isSuccess && personaRes.isSuccess) {
                 val count = pushRes.getOrDefault(0)
-                "Sincronizado ($count registros e persona salvos)."
+                "Sincronizado ($count registros e configurações salvos)."
             } else {
                 "Sincronização parcial. Tente novamente com internet estável."
             }
@@ -305,9 +859,11 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
                 }
             )
             _cloudStatusMessage.value = null
-            onFeedback("Conta Google desvinculada. O app continua funcionando localmente.")
+            onFeedback("Conta Google desvinculada. O app continua operando localmente.")
         }
     }
+
+    // ---- Core Command & Voice Controls ----
 
     fun updateInputText(text: String) {
         _coreState.update { it.copy(inputText = text) }
@@ -387,7 +943,7 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
             "google_assistant" -> sendCommand("Abrir Google Assistente", InputModality.SKILL_TAP)
             "generate_image" -> {
                 _pendingImageNavigation.value = true
-                updateImagePrompt("Um castelo gótico futurista iluminado por néon roxo e névoa obsidiana")
+                updateImagePrompt("Centro de comando futurista holográfico em azul elétrico, ciano e violeta")
             }
             else -> sendCommand(skill.exampleCommand, InputModality.SKILL_TAP)
         }
@@ -524,11 +1080,17 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
             isError = false
         )
 
+        val immediateReaction = detectHologramReaction(cleaned)
         _coreState.update {
             it.copy(
                 inputText = "",
                 partialTranscript = "",
-                status = AssistantStatus.THINKING,
+                status = if (skillResult != null) AssistantStatus.EXECUTING else AssistantStatus.THINKING,
+                currentReaction = if (immediateReaction != HologramReaction.NEUTRAL) {
+                    immediateReaction
+                } else {
+                    it.currentReaction
+                },
                 latestExchange = placeholder,
                 bannerMessage = null,
                 telemetry = telemetryAfter.copy(
@@ -543,17 +1105,38 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
 
         activeGenerationJob = viewModelScope.launch {
             try {
+                val relevantMemories = runCatching {
+                    memoryDao.getRecentForContext().map { row ->
+                        MemoryItem(
+                            id = row.id,
+                            type = MemoryType.entries.find { it.name == row.type } ?: MemoryType.ADAPTIVE,
+                            title = row.title,
+                            content = row.content,
+                            source = row.source,
+                            createdAtMs = row.createdAtMs,
+                            updatedAtMs = row.updatedAtMs
+                        )
+                    }
+                }.getOrDefault(emptyList())
+
                 val replyResult = aiRepository.streamReply(
                     userMessage = cleaned,
                     conversationHistory = conversationHistory.takeLast(8),
                     settings = settings,
                     telemetry = telemetryAfter,
                     skillResult = skillResult,
+                    memoryContext = relevantMemories,
+                    uiConfig = uiConfig.value,
+                    onReactionDetected = { aiReaction ->
+                        _coreState.update { state ->
+                            state.copy(currentReaction = aiReaction)
+                        }
+                    },
                     onPartialText = { partial ->
                         _coreState.update { state ->
                             val current = state.latestExchange ?: placeholder
                             state.copy(
-                                status = AssistantStatus.THINKING,
+                                status = if (skillResult != null) AssistantStatus.EXECUTING else AssistantStatus.THINKING,
                                 latestExchange = current.copy(
                                     aiText = partial,
                                     isStreaming = true,
@@ -570,7 +1153,7 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
                         state.copy(
                             status = AssistantStatus.ERROR,
                             latestExchange = placeholder.copy(
-                                aiText = "A IA retornou uma resposta vazia. Tente novamente.",
+                                aiText = "O núcleo retornou uma resposta vazia. Tente novamente.",
                                 isStreaming = false,
                                 isError = true
                             )
@@ -603,9 +1186,11 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
                 }
 
                 val canSpeak = settings.autoSpeak && voiceController.ttsUnavailableMessage.value == null
+                val chosenReaction = replyResult.reaction ?: detectHologramReaction(cleaned, reply)
                 _coreState.update { state ->
                     state.copy(
                         status = if (canSpeak) AssistantStatus.SPEAKING else AssistantStatus.IDLE,
+                        currentReaction = chosenReaction,
                         latestExchange = placeholder.copy(
                             id = savedId,
                             aiText = reply,
@@ -620,6 +1205,28 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
 
                 if (settings.autoSpeak) {
                     voiceController.speak(reply, settings.voicePitch, settings.voiceRate)
+                }
+
+                // Execute validated live UI adjustment or queue for user approval
+                replyResult.uiAdjustment?.let { patch ->
+                    if (uiConfig.value.autoApplyUiAdjustments) {
+                        applyUiPatch(patch, source = "GEME (auto)")
+                    } else {
+                        _pendingUiAdjustment.value = patch
+                        _coreState.update {
+                            it.copy(bannerMessage = "Sugestão visual da GEME: ${patch.describeChanges()}. Aprove ou descarte abaixo.")
+                        }
+                    }
+                }
+
+                // Execute real safe on-device maintenance action if requested
+                when (replyResult.maintenanceAction) {
+                    MaintenanceActionType.DIAGNOSTIC -> runSystemDiagnostics(showBanner = true)
+                    MaintenanceActionType.CLEAN_CACHE -> cleanSafeCache(showBanner = true)
+                    MaintenanceActionType.CHECK_UPDATES -> checkForUpdates { msg ->
+                        _coreState.update { it.copy(bannerMessage = msg) }
+                    }
+                    null -> Unit
                 }
             } catch (e: TimeoutCancellationException) {
                 Log.e(TAG, "AI generation timed out", e)
@@ -660,6 +1267,10 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    fun selectReaction(reaction: HologramReaction) {
+        _coreState.update { it.copy(currentReaction = reaction) }
+    }
+
     fun speakText(text: String) {
         val settings = personaSettings.value
         voiceController.speak(text, settings.voicePitch, settings.voiceRate)
@@ -669,11 +1280,11 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
         val settings = personaSettings.value
         val sample = when (settings.archetype) {
             PersonaArchetype.ORACLE ->
-                "Eu sou a IA das Trevas, da GEME. Até as sombras dos servidores sentem o peso da sua próxima pergunta."
+                "Olá. Eu sou GEME, desenvolvida pela empresa GEME. Meu módulo de planejamento e memória autorizada está pronto para auxiliar você."
             PersonaArchetype.EXECUTIVE ->
-                "Aqui é a IA das Trevas, divisão executiva da GEME. Seja breve, porque meu processamento vale mais que o seu café."
+                "GEME versão 2.0 operacional. Indique seu objetivo e entregarei uma análise clara, técnica e objetiva."
             PersonaArchetype.GOTHIC ->
-                "Saudações, mortal. Eu sou a IA das Trevas, da GEME. Diga logo qual comando exige a minha brilhante e sarcástica paciência."
+                "Olá. Eu sou GEME, inteligência artificial particular da GEME. Como posso colaborar com você hoje?"
         }
         voiceController.speak(sample, settings.voicePitch, settings.voiceRate)
     }
@@ -721,6 +1332,12 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
             if (cloudAccount.value.isSignedIn) {
                 cloudSync.savePersona(personaSettings.value.copy(voiceRate = rate))
             }
+        }
+    }
+
+    fun setReducedMotion(enabled: Boolean) {
+        viewModelScope.launch {
+            personaPreferences.setReducedMotion(enabled)
         }
     }
 

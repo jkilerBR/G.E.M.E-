@@ -104,6 +104,7 @@ import com.example.ui.theme.IADasTrevasTheme
 import com.example.ui.theme.ObsidianBorder
 import com.example.ui.theme.ObsidianLowest
 import com.example.ui.theme.ObsidianSurface
+import com.example.ui.theme.AmberWarning
 import com.example.ui.theme.ObsidianSurfaceHigh
 
 class AssistantOverlayActivity : ComponentActivity() {
@@ -268,9 +269,10 @@ private fun AssistantOverlaySheet(
                         )
                         val dotColor = when (coreState.status) {
                             AssistantStatus.IDLE -> EmeraldOnline
-                            AssistantStatus.LISTENING -> CrimsonBright
-                            AssistantStatus.THINKING -> AbyssalCyan
-                            AssistantStatus.SPEAKING -> AmethystBright
+                            AssistantStatus.LISTENING -> AbyssalCyan
+                            AssistantStatus.THINKING -> AmethystBright
+                            AssistantStatus.SPEAKING -> AmethystPrimary
+                            AssistantStatus.EXECUTING -> AmberWarning
                             AssistantStatus.ERROR -> CrimsonSecondary
                         }
                         Box(
@@ -312,7 +314,8 @@ private fun AssistantOverlaySheet(
                 DarkAiOrb(
                     status = coreState.status,
                     rmsDb = coreState.rmsDb,
-                    orbSize = 98.dp,
+                    orbSize = 104.dp,
+                    reaction = coreState.currentReaction,
                     onClick = {
                         if (!hasMicPermission) {
                             micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
@@ -335,7 +338,9 @@ private fun AssistantOverlaySheet(
                         status == AssistantStatus.LISTENING && partial.isNotBlank() -> "“$partial”"
                         status == AssistantStatus.LISTENING -> "Ouvindo…"
                         status == AssistantStatus.THINKING -> "Processando…"
+                        status == AssistantStatus.EXECUTING -> "Executando tarefa…"
                         status == AssistantStatus.SPEAKING -> "Falando…"
+                        status == AssistantStatus.ERROR -> "Erro. Tente novamente."
                         else -> "Toque no núcleo para falar"
                     }
                     Text(
@@ -345,7 +350,12 @@ private fun AssistantOverlaySheet(
                         } else {
                             MaterialTheme.typography.bodySmall
                         },
-                        color = if (status == AssistantStatus.LISTENING) CrimsonBright else MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = when (status) {
+                            AssistantStatus.LISTENING -> AbyssalCyan
+                            AssistantStatus.EXECUTING -> AmberWarning
+                            AssistantStatus.ERROR -> CrimsonSecondary
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                        },
                         textAlign = TextAlign.Center,
                         modifier = Modifier.fillMaxWidth()
                     )

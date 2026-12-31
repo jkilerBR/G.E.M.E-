@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.model.AdaptiveUiConfig
 import com.example.model.PersonaArchetype
 import com.example.model.PersonaSettings
 import com.example.model.SarcasmLevel
@@ -22,7 +23,10 @@ class PersonaPreferences(private val context: Context) {
         val AUTO_SPEAK = booleanPreferencesKey("auto_speak")
         val VOICE_PITCH = floatPreferencesKey("voice_pitch")
         val VOICE_RATE = floatPreferencesKey("voice_rate")
+        val REDUCED_MOTION = booleanPreferencesKey("reduced_motion")
         val LAST_SEEN_COMMIT_SHA = stringPreferencesKey("last_seen_commit_sha")
+        val UI_CONFIG_JSON = stringPreferencesKey("adaptive_ui_config_json")
+        val UI_CONFIG_PREVIOUS_JSON = stringPreferencesKey("adaptive_ui_config_prev_json")
     }
 
     val settingsFlow: Flow<PersonaSettings> = context.personaDataStore.data.map { prefs ->
@@ -36,9 +40,61 @@ class PersonaPreferences(private val context: Context) {
             sarcasmLevel = sarcasm,
             archetype = archetype,
             autoSpeak = prefs[Keys.AUTO_SPEAK] ?: true,
-            voicePitch = (prefs[Keys.VOICE_PITCH] ?: 0.80f).coerceIn(0.55f, 1.35f),
-            voiceRate = (prefs[Keys.VOICE_RATE] ?: 0.98f).coerceIn(0.65f, 1.45f)
+            voicePitch = (prefs[Keys.VOICE_PITCH] ?: 0.96f).coerceIn(0.55f, 1.35f),
+            voiceRate = (prefs[Keys.VOICE_RATE] ?: 1.00f).coerceIn(0.65f, 1.45f),
+            reducedMotion = prefs[Keys.REDUCED_MOTION] ?: false
         )
+    }
+
+    val uiConfigFlow: Flow<AdaptiveUiConfig> = context.personaDataStore.data.map { prefs ->
+        AdaptiveUiConfig.fromJsonString(prefs[Keys.UI_CONFIG_JSON]) ?: AdaptiveUiConfig()
+    }
+
+    val previousUiConfigFlow: Flow<AdaptiveUiConfig?> = context.personaDataStore.data.map { prefs ->
+        AdaptiveUiConfig.fromJsonString(prefs[Keys.UI_CONFIG_PREVIOUS_JSON])
+    }
+
+    val isUiConfigCorruptFlow: Flow<Boolean> = context.personaDataStore.data.map { prefs ->
+        val raw = prefs[Keys.UI_CONFIG_JSON]
+        !raw.isNullOrBlank() && AdaptiveUiConfig.fromJsonString(raw) == null
+    }
+
+    suspend fun saveUiConfig(newConfig: AdaptiveUiConfig, storePrevious: Boolean = true) {
+        context.personaDataStore.edit { prefs ->
+            if (storePrevious) {
+                val currentRaw = prefs[Keys.UI_CONFIG_JSON] ?: AdaptiveUiConfig().toJsonString()
+                prefs[Keys.UI_CONFIG_PREVIOUS_JSON] = currentRaw
+            }
+            prefs[Keys.UI_CONFIG_JSON] = newConfig.toJsonString()
+        }
+    }
+
+    suspend fun rollbackUiConfig(): AdaptiveUiConfig? {
+        var restored: AdaptiveUiConfig? = null
+        context.personaDataStore.edit { prefs ->
+            val prev = AdaptiveUiConfig.fromJsonString(prefs[Keys.UI_CONFIG_PREVIOUS_JSON])
+            if (prev != null) {
+                restored = prev.copy(
+                    lastAdjustedBy = "Reversão do usuário",
+                    lastAdjustmentReason = "Configuração anterior restaurada",
+                    lastAdjustedAtMs = System.currentTimeMillis()
+                )
+                prefs[Keys.UI_CONFIG_JSON] = restored!!.toJsonString()
+                prefs.remove(Keys.UI_CONFIG_PREVIOUS_JSON)
+            }
+        }
+        return restored
+    }
+
+    suspend fun resetUiConfig(keepAutoApply: Boolean = true): AdaptiveUiConfig {
+        val defaults = AdaptiveUiConfig(
+            autoApplyUiAdjustments = keepAutoApply,
+            lastAdjustedBy = "Restauração",
+            lastAdjustmentReason = "Padrão de fábrica restaurado",
+            lastAdjustedAtMs = System.currentTimeMillis()
+        )
+        saveUiConfig(defaults, storePrevious = true)
+        return defaults
     }
 
     suspend fun setSarcasmLevel(level: SarcasmLevel) {
@@ -61,6 +117,10 @@ class PersonaPreferences(private val context: Context) {
         context.personaDataStore.edit { it[Keys.VOICE_RATE] = rate.coerceIn(0.65f, 1.45f) }
     }
 
+    suspend fun setReducedMotion(enabled: Boolean) {
+        context.personaDataStore.edit { it[Keys.REDUCED_MOTION] = enabled }
+    }
+
     suspend fun applySettings(settings: PersonaSettings) {
         context.personaDataStore.edit { prefs ->
             prefs[Keys.SARCASM] = settings.sarcasmLevel.name
@@ -68,6 +128,7 @@ class PersonaPreferences(private val context: Context) {
             prefs[Keys.AUTO_SPEAK] = settings.autoSpeak
             prefs[Keys.VOICE_PITCH] = settings.voicePitch.coerceIn(0.55f, 1.35f)
             prefs[Keys.VOICE_RATE] = settings.voiceRate.coerceIn(0.65f, 1.45f)
+            // Keep local reduced-motion preference untouched by remote persona sync
         }
     }
 

@@ -5,9 +5,12 @@ import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -53,6 +56,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -60,33 +64,42 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
 import com.example.R
 import com.example.model.AssistantStatus
 import com.example.model.ChatEntry
+import com.example.model.HologramReaction
 import com.example.model.PersonaSettings
+import com.example.model.UiAdjustmentPatch
 import com.example.ui.CoreUiState
-import com.example.ui.components.DarkAiOrb
-import com.example.ui.theme.AbyssalCyan
-import com.example.ui.theme.AmethystBright
-import com.example.ui.theme.AmethystContainer
-import com.example.ui.theme.AmethystGlow
-import com.example.ui.theme.AmethystPrimary
-import com.example.ui.theme.CrimsonBright
-import com.example.ui.theme.CrimsonSecondary
+import com.example.ui.components.GemeHologram
+import com.example.ui.theme.AmberWarning
+import com.example.ui.theme.DeepSpaceLowest
+import com.example.ui.theme.DeepSpaceSurface
+import com.example.ui.theme.DeepSpaceSurfaceHigh
+import com.example.ui.theme.DeepSpaceVoid
+import com.example.ui.theme.ElectricBlue
+import com.example.ui.theme.ElectricBlueBright
+import com.example.ui.theme.ElectricBlueContainer
 import com.example.ui.theme.EmeraldOnline
-import com.example.ui.theme.ObsidianBorder
-import com.example.ui.theme.ObsidianLowest
-import com.example.ui.theme.ObsidianSurface
-import com.example.ui.theme.ObsidianSurfaceHigh
-import com.example.ui.theme.ObsidianVoid
+import com.example.ui.theme.ErrorCoral
+import com.example.ui.theme.HoloBorder
+import com.example.ui.theme.HoloCyan
+import com.example.ui.theme.HoloCyanSoft
+import com.example.ui.theme.HoloViolet
+import com.example.ui.theme.HoloVioletBright
+import com.example.ui.theme.LocalAdaptiveUiConfig
 
 @Composable
 fun CoreScreen(
@@ -106,11 +119,35 @@ fun CoreScreen(
     onDismissExchange: () -> Unit,
     onDismissBanner: () -> Unit,
     onShowMessage: (String) -> Unit,
+    canRollbackUi: Boolean = false,
+    pendingUiAdjustment: UiAdjustmentPatch? = null,
+    onApplyPendingUi: () -> Unit = {},
+    onDismissPendingUi: () -> Unit = {},
+    onRollbackUi: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val uiConfig = LocalAdaptiveUiConfig.current
     val context = LocalContext.current
     val copiedToast = stringResource(R.string.voice_copied)
     val hasExchange = uiState.latestExchange != null
+    val activeReaction = uiState.currentReaction
+    val reactionGlow by animateColorAsState(
+        targetValue = activeReaction.primaryColor,
+        animationSpec = tween(520),
+        label = "core_reaction_glow"
+    )
+    val reactionAccent by animateColorAsState(
+        targetValue = activeReaction.secondaryColor,
+        animationSpec = tween(520),
+        label = "core_reaction_accent"
+    )
+
+    val backdropTint by animateColorAsState(
+        targetValue = uiConfig.themePreset.backgroundTint,
+        animationSpec = tween(520),
+        label = "core_backdrop_tint"
+    )
+    val themeAccent = MaterialTheme.colorScheme.tertiary
 
     BoxWithConstraints(
         modifier = modifier
@@ -118,21 +155,22 @@ fun CoreScreen(
             .background(
                 Brush.verticalGradient(
                     colorStops = arrayOf(
-                        0.0f to Color(0xFF1A0D2B),
-                        0.34f to Color(0xFF0E0916),
-                        0.72f to ObsidianVoid,
-                        1.0f to Color(0xFF0D0814)
+                        0.0f to backdropTint,
+                        0.50f to DeepSpaceVoid,
+                        1.0f to Color(0xFF04070D)
                     )
                 )
             )
     ) {
-        val adaptiveOrbSize = when {
-            maxHeight < 420.dp -> if (hasExchange) 72.dp else 92.dp
-            maxHeight < 520.dp -> if (hasExchange) 96.dp else 118.dp
-            maxHeight < 620.dp || maxWidth < 340.dp -> if (hasExchange) 118.dp else 148.dp
-            maxHeight < 740.dp -> if (hasExchange) 144.dp else 188.dp
-            else -> if (hasExchange) 164.dp else 216.dp
+        val baseHoloHeight = when {
+            maxHeight < 420.dp -> if (hasExchange) 136.dp else 188.dp
+            maxHeight < 520.dp -> if (hasExchange) 168.dp else 232.dp
+            maxHeight < 640.dp -> if (hasExchange) 188.dp else 276.dp
+            maxHeight < 760.dp -> if (hasExchange) 210.dp else 308.dp
+            else -> if (hasExchange) 224.dp else 328.dp
         }
+        val adaptiveHoloHeight = (baseHoloHeight * uiConfig.holoScale.multiplier)
+            .coerceIn(124.dp, (maxHeight - 160.dp).coerceAtLeast(150.dp))
 
         Box(
             modifier = Modifier
@@ -140,10 +178,11 @@ fun CoreScreen(
                 .background(
                     Brush.radialGradient(
                         colors = listOf(
-                            AmethystPrimary.copy(alpha = 0.09f),
+                            reactionGlow.copy(alpha = 0.08f),
+                            reactionAccent.copy(alpha = 0.03f),
                             Color.Transparent
                         ),
-                        radius = 760f
+                        radius = 780f
                     )
                 )
         )
@@ -151,75 +190,71 @@ fun CoreScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .widthIn(max = 640.dp)
+                .widthIn(max = 680.dp)
                 .align(Alignment.Center)
-                .padding(horizontal = 16.dp),
+                .padding(horizontal = uiConfig.density.horizontalPaddingDp.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Clean Header
+            // Clean Minimalist Header: Brand GEME & Operational Status
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 12.dp, bottom = 6.dp),
+                    .padding(top = 14.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(
-                                    Brush.horizontalGradient(
-                                        listOf(
-                                            AmethystPrimary.copy(alpha = 0.28f),
-                                            AmethystContainer.copy(alpha = 0.72f)
-                                        )
-                                    )
-                                )
-                                .border(
-                                    width = 1.dp,
-                                    color = AmethystPrimary.copy(alpha = 0.55f),
-                                    shape = RoundedCornerShape(6.dp)
-                                )
-                                .padding(horizontal = 8.dp, vertical = 2.dp)
-                        ) {
-                            Text(
-                                text = stringResource(R.string.brand_company),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = AmethystGlow
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(8.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    val logoModifier = Modifier
+                        .size(34.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                    if (LocalInspectionMode.current) {
+                        Image(
+                            painter = painterResource(R.drawable.img_geme_logo_2_1798753534207),
+                            contentDescription = stringResource(R.string.geme_emblem_content_description),
+                            contentScale = ContentScale.Crop,
+                            modifier = logoModifier
+                        )
+                    } else {
+                        AsyncImage(
+                            model = R.drawable.img_geme_logo_2_1798753534207,
+                            contentDescription = stringResource(R.string.geme_emblem_content_description),
+                            contentScale = ContentScale.Crop,
+                            modifier = logoModifier
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.app_name),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onBackground,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                         StatusPill(status = uiState.status)
                     }
-                    Spacer(modifier = Modifier.height(5.dp))
-                    Text(
-                        text = stringResource(R.string.app_name),
-                        style = MaterialTheme.typography.headlineLarge,
-                        color = MaterialTheme.colorScheme.onBackground,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
                 }
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    horizontalArrangement = Arrangement.spacedBy(0.dp)
                 ) {
                     HeaderGlassIconButton(
                         icon = Icons.Rounded.PictureInPictureAlt,
                         contentDescription = stringResource(R.string.cd_open_overlay),
-                        tint = AmethystGlow,
-                        borderTint = AmethystPrimary.copy(alpha = 0.35f),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        borderTint = Color.Transparent,
                         onClick = onOpenOverlay,
                         testTag = "open_overlay_button"
                     )
                     HeaderGlassIconButton(
                         icon = Icons.Rounded.AutoAwesome,
                         contentDescription = stringResource(R.string.cd_open_assistant),
-                        tint = AbyssalCyan,
-                        borderTint = AbyssalCyan.copy(alpha = 0.35f),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        borderTint = Color.Transparent,
                         onClick = onOpenGoogleAssistant,
                         testTag = "open_assistant_button"
                     )
@@ -230,33 +265,33 @@ fun CoreScreen(
                             Icons.AutoMirrored.Rounded.VolumeOff
                         },
                         contentDescription = stringResource(R.string.cd_toggle_tts),
-                        tint = if (personaSettings.autoSpeak) AmethystBright else MaterialTheme.colorScheme.onSurfaceVariant,
-                        borderTint = if (personaSettings.autoSpeak) AmethystPrimary.copy(alpha = 0.45f) else ObsidianBorder,
+                        tint = if (personaSettings.autoSpeak) HoloCyanSoft else MaterialTheme.colorScheme.onSurfaceVariant,
+                        borderTint = Color.Transparent,
                         onClick = { onToggleAutoSpeak(!personaSettings.autoSpeak) },
                         testTag = "toggle_tts_button"
                     )
                 }
             }
 
-            // Optional Banners
+            // Permission & Info Banners
             AnimatedVisibility(visible = !hasMicPermission) {
                 Surface(
-                    color = ObsidianSurfaceHigh,
+                    color = DeepSpaceSurfaceHigh,
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = 6.dp)
-                        .border(1.dp, CrimsonSecondary.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                        .padding(vertical = 5.dp)
+                        .border(1.dp, ElectricBlue.copy(alpha = 0.5f), RoundedCornerShape(14.dp))
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Mic,
                             contentDescription = null,
-                            tint = CrimsonBright,
-                            modifier = Modifier.size(20.dp)
+                            tint = HoloCyan,
+                            modifier = Modifier.size(19.dp)
                         )
                         Spacer(modifier = Modifier.width(10.dp))
                         Text(
@@ -269,7 +304,41 @@ fun CoreScreen(
                             onClick = onRequestMicPermission,
                             modifier = Modifier.testTag("grant_mic_permission_button")
                         ) {
-                            Text(text = "Ativar", color = CrimsonBright)
+                            Text(text = "Permitir", color = HoloCyan)
+                        }
+                    }
+                }
+            }
+
+            AnimatedVisibility(visible = pendingUiAdjustment != null) {
+                pendingUiAdjustment?.let { patch ->
+                    Surface(
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 4.dp)
+                            .border(1.dp, themeAccent.copy(alpha = 0.65f), RoundedCornerShape(14.dp))
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "Ajuste visual: ${patch.describeChanges()}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.weight(1f),
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            TextButton(onClick = onDismissPendingUi) {
+                                Text("Não", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            TextButton(onClick = onApplyPendingUi) {
+                                Text("Aplicar", color = themeAccent)
+                            }
                         }
                     }
                 }
@@ -278,12 +347,12 @@ fun CoreScreen(
             AnimatedVisibility(visible = !uiState.bannerMessage.isNullOrBlank()) {
                 uiState.bannerMessage?.let { msg ->
                     Surface(
-                        color = ObsidianSurfaceHigh,
+                        color = DeepSpaceSurfaceHigh,
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(vertical = 4.dp)
-                            .border(1.dp, ObsidianBorder, RoundedCornerShape(14.dp))
+                            .border(1.dp, HoloBorder, RoundedCornerShape(14.dp))
                     ) {
                         Row(
                             modifier = Modifier.padding(start = 12.dp, top = 4.dp, bottom = 4.dp, end = 4.dp),
@@ -295,6 +364,11 @@ fun CoreScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.weight(1f)
                             )
+                            if (canRollbackUi && msg.contains("Interface ajustada", ignoreCase = true)) {
+                                TextButton(onClick = onRollbackUi) {
+                                    Text("Reverter", color = themeAccent)
+                                }
+                            }
                             IconButton(
                                 onClick = onDismissBanner,
                                 modifier = Modifier.testTag("dismiss_banner_button")
@@ -311,7 +385,7 @@ fun CoreScreen(
                 }
             }
 
-            // Minimalist Centerpiece Stage
+            // Centerpiece Hologram Stage
             Column(
                 modifier = Modifier
                     .weight(1f)
@@ -321,13 +395,17 @@ fun CoreScreen(
                 verticalArrangement = if (hasExchange) Arrangement.Top else Arrangement.Center
             ) {
                 if (hasExchange) {
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(4.dp))
                 }
 
-                DarkAiOrb(
+                GemeHologram(
                     status = uiState.status,
                     rmsDb = uiState.rmsDb,
-                    orbSize = adaptiveOrbSize,
+                    reducedMotion = personaSettings.reducedMotion,
+                    stageHeight = adaptiveHoloHeight,
+                    reaction = activeReaction,
+                    showOrbitalRings = uiConfig.showOrbitalRings,
+                    showScanline = uiConfig.showScanline,
                     onClick = {
                         if (uiState.status == AssistantStatus.LISTENING || uiState.status == AssistantStatus.SPEAKING) {
                             onStopClick()
@@ -337,19 +415,21 @@ fun CoreScreen(
                     }
                 )
 
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(10.dp))
 
                 AnimatedContent(
                     targetState = uiState.status to uiState.partialTranscript,
                     transitionSpec = { fadeIn() togetherWith fadeOut() },
-                    label = "orb_subtitle"
+                    label = "holo_subtitle"
                 ) { (status, partial) ->
                     val subtitleText = when {
                         status == AssistantStatus.LISTENING && partial.isNotBlank() -> "“$partial”"
                         status == AssistantStatus.LISTENING -> "Ouvindo…"
                         status == AssistantStatus.THINKING -> "Processando…"
-                        status == AssistantStatus.SPEAKING -> "Falando…"
-                        else -> "Toque no núcleo para falar"
+                        status == AssistantStatus.EXECUTING -> "Executando…"
+                        status == AssistantStatus.SPEAKING -> "Respondendo…"
+                        status == AssistantStatus.ERROR -> "Não foi possível responder agora."
+                        else -> "Toque para falar"
                     }
                     Text(
                         text = subtitleText,
@@ -358,16 +438,33 @@ fun CoreScreen(
                         } else {
                             MaterialTheme.typography.bodyMedium
                         },
-                        color = if (status == AssistantStatus.LISTENING) CrimsonBright else MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = when (status) {
+                            AssistantStatus.LISTENING -> reactionAccent
+                            AssistantStatus.ERROR -> ErrorCoral
+                            AssistantStatus.THINKING -> HoloVioletBright
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                        },
                         textAlign = TextAlign.Center,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 4.dp)
+                            .padding(horizontal = 24.dp, vertical = 2.dp)
                     )
                 }
 
+                Spacer(modifier = Modifier.height(6.dp))
+
+                Text(
+                    text = stringResource(R.string.hologram_honesty_badge),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.48f),
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 28.dp)
+                )
+
                 uiState.latestExchange?.let { exchange ->
-                    Spacer(modifier = Modifier.height(16.dp))
+                    Spacer(modifier = Modifier.height(12.dp))
                     ResponseCard(
                         entry = exchange,
                         onReplaySpeech = { onReplaySpeech(exchange.aiText) },
@@ -382,23 +479,17 @@ fun CoreScreen(
                 }
             }
 
-            // Bottom Docked Luxury Glass Command Bar
+            // Minimalist Graphite Glass Input Console
             val isActive = uiState.status == AssistantStatus.LISTENING || uiState.status == AssistantStatus.SPEAKING
             Surface(
-                color = ObsidianLowest.copy(alpha = 0.92f),
+                color = DeepSpaceSurface.copy(alpha = 0.90f),
                 shape = RoundedCornerShape(28.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 6.dp, bottom = 12.dp)
+                    .padding(top = 6.dp, bottom = 14.dp)
                     .border(
                         width = 1.dp,
-                        brush = Brush.horizontalGradient(
-                            listOf(
-                                ObsidianBorder,
-                                if (isActive) CrimsonSecondary.copy(alpha = 0.55f) else AmethystPrimary.copy(alpha = 0.42f),
-                                ObsidianBorder
-                            )
-                        ),
+                        color = if (isActive) HoloCyan.copy(alpha = 0.42f) else Color.White.copy(alpha = 0.08f),
                         shape = RoundedCornerShape(28.dp)
                     )
             ) {
@@ -432,7 +523,7 @@ fun CoreScreen(
                             unfocusedBorderColor = Color.Transparent,
                             focusedTextColor = MaterialTheme.colorScheme.onSurface,
                             unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
-                            cursorColor = AmethystBright
+                            cursorColor = HoloCyan
                         ),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                         keyboardActions = KeyboardActions(
@@ -445,11 +536,11 @@ fun CoreScreen(
                             .testTag("command_input_field")
                     )
 
-                    val actionGlow = if (isActive) CrimsonSecondary else AmethystPrimary
+                    val actionGlow = if (isActive) HoloCyan else ElectricBlue
                     val buttonBrush = if (isActive) {
-                        Brush.linearGradient(listOf(CrimsonBright, CrimsonSecondary))
+                        Brush.linearGradient(listOf(HoloCyan, ElectricBlue))
                     } else {
-                        Brush.linearGradient(listOf(AmethystBright, AmethystPrimary))
+                        Brush.linearGradient(listOf(ElectricBlueBright, ElectricBlue, HoloViolet))
                     }
                     val hasText = uiState.inputText.isNotBlank()
                     val actionCd = stringResource(
@@ -470,12 +561,6 @@ fun CoreScreen(
                         modifier = Modifier
                             .padding(bottom = 2.dp)
                             .size(48.dp)
-                            .shadow(
-                                elevation = 10.dp,
-                                shape = CircleShape,
-                                ambientColor = actionGlow,
-                                spotColor = actionGlow
-                            )
                             .clip(CircleShape)
                             .background(buttonBrush)
                             .clickable(
@@ -515,52 +600,37 @@ private fun HeaderGlassIconButton(
         onClick = onClick,
         modifier = Modifier.testTag(testTag)
     ) {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .size(38.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(ObsidianSurfaceHigh.copy(alpha = 0.85f))
-                .border(1.dp, borderTint, RoundedCornerShape(12.dp))
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = contentDescription,
-                tint = tint,
-                modifier = Modifier.size(20.dp)
-            )
-        }
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = tint,
+            modifier = Modifier.size(21.dp)
+        )
     }
 }
 
 @Composable
-private fun StatusPill(status: AssistantStatus) {
+fun StatusPill(status: AssistantStatus) {
     val (labelRes, dotColor) = when (status) {
         AssistantStatus.IDLE -> R.string.status_idle to EmeraldOnline
-        AssistantStatus.LISTENING -> R.string.status_listening to CrimsonBright
-        AssistantStatus.THINKING -> R.string.status_thinking to AbyssalCyan
-        AssistantStatus.SPEAKING -> R.string.status_speaking to AmethystBright
-        AssistantStatus.ERROR -> R.string.status_error to CrimsonSecondary
+        AssistantStatus.LISTENING -> R.string.status_listening to HoloCyan
+        AssistantStatus.THINKING -> R.string.status_thinking to HoloVioletBright
+        AssistantStatus.SPEAKING -> R.string.status_speaking to ElectricBlueBright
+        AssistantStatus.EXECUTING -> R.string.status_executing to AmberWarning
+        AssistantStatus.ERROR -> R.string.status_error to ErrorCoral
     }
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
-            .clip(RoundedCornerShape(20.dp))
-            .background(dotColor.copy(alpha = 0.14f))
-            .border(1.dp, dotColor.copy(alpha = 0.30f), RoundedCornerShape(20.dp))
-            .padding(horizontal = 8.dp, vertical = 2.dp)
-    ) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
         Box(
             modifier = Modifier
                 .size(6.dp)
                 .clip(CircleShape)
                 .background(dotColor)
         )
-        Spacer(modifier = Modifier.width(5.dp))
+        Spacer(modifier = Modifier.width(6.dp))
         Text(
             text = stringResource(labelRes),
             style = MaterialTheme.typography.labelSmall,
-            color = dotColor,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1
         )
     }
@@ -575,13 +645,13 @@ private fun ResponseCard(
     onDismiss: () -> Unit
 ) {
     val borderBrush = if (entry.isError) {
-        Brush.linearGradient(listOf(CrimsonSecondary.copy(alpha = 0.75f), ObsidianBorder))
+        Brush.linearGradient(listOf(ErrorCoral.copy(alpha = 0.72f), HoloBorder))
     } else {
-        Brush.linearGradient(listOf(AmethystPrimary.copy(alpha = 0.62f), AbyssalCyan.copy(alpha = 0.28f)))
+        Brush.linearGradient(listOf(HoloCyan.copy(alpha = 0.55f), ElectricBlue.copy(alpha = 0.38f), HoloViolet.copy(alpha = 0.32f)))
     }
 
     Surface(
-        color = ObsidianSurface.copy(alpha = 0.94f),
+        color = DeepSpaceSurface.copy(alpha = 0.94f),
         shape = RoundedCornerShape(22.dp),
         modifier = Modifier
             .fillMaxWidth()
@@ -595,7 +665,7 @@ private fun ResponseCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "${entry.modality.label}  •  VOCÊ",
+                    text = "${entry.modality.label}  •  USUÁRIO",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -604,19 +674,18 @@ private fun ResponseCard(
                 )
                 Spacer(modifier = Modifier.weight(1f))
                 if (!entry.skillLabel.isNullOrBlank()) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
+                    Box(
                         modifier = Modifier
                             .widthIn(max = 175.dp)
                             .clip(RoundedCornerShape(8.dp))
-                            .background(AbyssalCyan.copy(alpha = 0.16f))
-                            .border(1.dp, AbyssalCyan.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
+                            .background(HoloCyan.copy(alpha = 0.14f))
+                            .border(1.dp, HoloCyan.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
                             .padding(horizontal = 8.dp, vertical = 2.dp)
                     ) {
                         Text(
                             text = entry.skillLabel,
                             style = MaterialTheme.typography.labelSmall,
-                            color = AbyssalCyan,
+                            color = HoloCyan,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -626,14 +695,14 @@ private fun ResponseCard(
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
-                            .background(AmethystContainer.copy(alpha = 0.55f))
-                            .border(1.dp, AmethystPrimary.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
+                            .background(ElectricBlueContainer.copy(alpha = 0.72f))
+                            .border(1.dp, ElectricBlueBright.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
                             .padding(horizontal = 8.dp, vertical = 2.dp)
                     ) {
                         Text(
                             text = latencyLabel,
                             style = MaterialTheme.typography.labelSmall,
-                            color = AmethystGlow,
+                            color = HoloCyanSoft,
                             maxLines = 1
                         )
                     }
@@ -654,18 +723,14 @@ private fun ResponseCard(
                     .height(1.dp)
                     .background(
                         Brush.horizontalGradient(
-                            listOf(
-                                ObsidianBorder,
-                                AmethystPrimary.copy(alpha = 0.35f),
-                                ObsidianBorder
-                            )
+                            listOf(HoloBorder, HoloCyan.copy(alpha = 0.45f), HoloBorder)
                         )
                     )
             )
 
             if (entry.isStreaming && entry.aiText.isBlank()) {
                 Text(
-                    text = "Invocando resposta da IA das Trevas…",
+                    text = "Processando resposta da GEME…",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -675,14 +740,14 @@ private fun ResponseCard(
                         .fillMaxWidth()
                         .height(3.dp)
                         .clip(RoundedCornerShape(2.dp)),
-                    color = AmethystBright,
-                    trackColor = ObsidianSurfaceHigh
+                    color = HoloCyan,
+                    trackColor = DeepSpaceSurfaceHigh
                 )
             } else {
                 Text(
                     text = entry.aiText,
                     style = MaterialTheme.typography.bodyLarge,
-                    color = if (entry.isError) CrimsonBright else MaterialTheme.colorScheme.onSurface
+                    color = if (entry.isError) ErrorCoral else MaterialTheme.colorScheme.onSurface
                 )
             }
 
@@ -696,7 +761,7 @@ private fun ResponseCard(
                     if (entry.isError) {
                         Button(
                             onClick = onRetry,
-                            colors = ButtonDefaults.buttonColors(containerColor = CrimsonSecondary),
+                            colors = ButtonDefaults.buttonColors(containerColor = ErrorCoral),
                             modifier = Modifier.testTag("retry_ai_button")
                         ) {
                             Text(stringResource(R.string.action_retry))
@@ -709,7 +774,7 @@ private fun ResponseCard(
                             Icon(
                                 imageVector = Icons.Rounded.Replay,
                                 contentDescription = stringResource(R.string.cd_replay_speech),
-                                tint = AmethystBright,
+                                tint = HoloCyan,
                                 modifier = Modifier.size(20.dp)
                             )
                         }
@@ -745,6 +810,6 @@ private fun ResponseCard(
 private fun copyToClipboard(context: Context, text: String) {
     runCatching {
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-        clipboard?.setPrimaryClip(ClipData.newPlainText("IA das Trevas", text))
+        clipboard?.setPrimaryClip(ClipData.newPlainText("GEME", text))
     }
 }

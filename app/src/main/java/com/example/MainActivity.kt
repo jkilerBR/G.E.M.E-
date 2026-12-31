@@ -17,13 +17,17 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.exclude
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -32,17 +36,22 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.GraphicEq
-import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -56,6 +65,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -66,12 +76,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
@@ -80,26 +94,30 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.example.BuildConfig
 import com.example.ai.configureAppCheck
 import com.example.cloud.GitHubUpdateChecker
+import com.example.model.EvolutionApprovalStatus
 import com.example.model.InputModality
+import com.example.model.ModuleDiagnostic
 import com.example.overlay.OverlayUtils
 import com.example.ui.AssistantViewModel
 import com.example.ui.screens.CoreScreen
-import com.example.ui.screens.HistoryScreen
+import com.example.ui.screens.EvolutionScreen
 import com.example.ui.screens.ImageGenScreen
+import com.example.ui.screens.MemoryScreen
 import com.example.ui.screens.PersonaScreen
-import com.example.ui.screens.SkillsScreen
-import com.example.widget.DarkAssistantWidgetProvider
-import com.example.ui.theme.AmethystBright
-import com.example.ui.theme.AmethystContainer
-import com.example.ui.theme.AmethystPrimary
+import com.example.ui.theme.DeepSpaceLowest
+import com.example.ui.theme.DeepSpaceSurface
+import com.example.ui.theme.DeepSpaceSurfaceHigh
+import com.example.ui.theme.DeepSpaceVoid
+import com.example.ui.theme.ElectricBlueContainer
+import com.example.ui.theme.EmeraldOnline
+import com.example.ui.theme.ErrorCoral
+import com.example.ui.theme.HoloBorder
+import com.example.ui.theme.HoloBorderSubtle
+import com.example.ui.theme.HoloCyan
 import com.example.ui.theme.IADasTrevasTheme
-import com.example.ui.theme.ObsidianBorderSubtle
-import com.example.ui.theme.ObsidianLowest
-import com.example.ui.theme.ObsidianSurfaceHigh
-import com.example.ui.theme.ObsidianVoid
+import com.example.widget.DarkAssistantWidgetProvider
 import kotlinx.coroutines.launch
 
 private enum class AppDestination(
@@ -109,7 +127,7 @@ private enum class AppDestination(
     val unselectedIcon: ImageVector
 ) {
     CORE("core", R.string.nav_core, Icons.Rounded.GraphicEq, Icons.Outlined.GraphicEq),
-    HISTORY("history", R.string.nav_history, Icons.Rounded.History, Icons.Outlined.History),
+    MEMORY("history", R.string.nav_memory, Icons.Rounded.Memory, Icons.Outlined.Memory),
     SKILLS("skills", R.string.nav_skills, Icons.Rounded.AutoAwesome, Icons.Outlined.AutoAwesome),
     IMAGE("image", R.string.nav_image, Icons.Rounded.Image, Icons.Outlined.Image),
     PERSONA("persona", R.string.nav_persona, Icons.Rounded.Tune, Icons.Outlined.Tune)
@@ -130,8 +148,10 @@ class MainActivity : ComponentActivity() {
         val initialRoute = intent?.getStringExtra(OverlayUtils.EXTRA_INITIAL_TAB)
 
         setContent {
-            IADasTrevasTheme {
-                DarkAssistantApp(initialRoute = initialRoute)
+            val appViewModel: AssistantViewModel = viewModel()
+            val liveUiConfig by appViewModel.uiConfig.collectAsStateWithLifecycle()
+            IADasTrevasTheme(uiConfig = liveUiConfig) {
+                DarkAssistantApp(initialRoute = initialRoute, viewModel = appViewModel)
             }
         }
     }
@@ -157,9 +177,20 @@ private fun DarkAssistantApp(
     val pendingImageNav by viewModel.pendingImageNavigation.collectAsStateWithLifecycle()
     val personaSettings by viewModel.personaSettings.collectAsStateWithLifecycle()
     val historyEntries by viewModel.historyEntries.collectAsStateWithLifecycle()
+    val memoryEntries by viewModel.memoryEntries.collectAsStateWithLifecycle()
+    val skillEvolutions by viewModel.skillEvolutions.collectAsStateWithLifecycle()
+    val moduleDiagnostics by viewModel.moduleDiagnostics.collectAsStateWithLifecycle()
+    val isGeneratingProposal by viewModel.isGeneratingProposal.collectAsStateWithLifecycle()
+    val proposalFeedback by viewModel.proposalFeedback.collectAsStateWithLifecycle()
     val cloudAccount by viewModel.cloudAccount.collectAsStateWithLifecycle()
     val isSyncingCloud by viewModel.isSyncingCloud.collectAsStateWithLifecycle()
     val updateState by viewModel.updateState.collectAsStateWithLifecycle()
+    val uiConfig by viewModel.uiConfig.collectAsStateWithLifecycle()
+    val canRollbackUi by viewModel.canRollbackUi.collectAsStateWithLifecycle()
+    val pendingUiAdjustment by viewModel.pendingUiAdjustment.collectAsStateWithLifecycle()
+    val maintenanceReport by viewModel.maintenanceReport.collectAsStateWithLifecycle()
+    val isRunningMaintenance by viewModel.isRunningMaintenance.collectAsStateWithLifecycle()
+    val maintenanceFeedback by viewModel.maintenanceFeedback.collectAsStateWithLifecycle()
     val isBubbleActive by OverlayUtils.isBubbleActive.collectAsStateWithLifecycle()
 
     val startDest = remember(initialRoute) {
@@ -268,18 +299,19 @@ private fun DarkAssistantApp(
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .background(ObsidianVoid)
+            .background(DeepSpaceVoid)
     ) {
         val useRail = maxWidth >= 600.dp
+        val showRightConsolePane = maxWidth >= 900.dp
 
         Scaffold(
-            containerColor = ObsidianVoid,
+            containerColor = DeepSpaceVoid,
             contentWindowInsets = WindowInsets.safeDrawing.exclude(WindowInsets.ime),
             snackbarHost = {
                 SnackbarHost(hostState = snackbarHostState) { data ->
                     Snackbar(
                         snackbarData = data,
-                        containerColor = ObsidianSurfaceHigh,
+                        containerColor = DeepSpaceSurfaceHigh,
                         contentColor = MaterialTheme.colorScheme.onSurface
                     )
                 }
@@ -290,19 +322,11 @@ private fun DarkAssistantApp(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(1.dp)
-                                .background(
-                                    Brush.horizontalGradient(
-                                        listOf(
-                                            ObsidianBorderSubtle,
-                                            AmethystPrimary.copy(alpha = 0.40f),
-                                            ObsidianBorderSubtle
-                                        )
-                                    )
-                                )
+                                .height(0.8.dp)
+                                .background(androidx.compose.ui.graphics.Color.White.copy(alpha = 0.06f))
                         )
                         NavigationBar(
-                            containerColor = ObsidianLowest,
+                            containerColor = DeepSpaceVoid,
                             contentColor = MaterialTheme.colorScheme.onSurface,
                             tonalElevation = 0.dp,
                             windowInsets = WindowInsets.navigationBars
@@ -321,15 +345,16 @@ private fun DarkAssistantApp(
                                     label = {
                                         Text(
                                             text = stringResource(dest.labelRes),
-                                            style = MaterialTheme.typography.labelSmall
+                                            style = MaterialTheme.typography.labelSmall,
+                                            maxLines = 1
                                         )
                                     },
                                     colors = NavigationBarItemDefaults.colors(
-                                        selectedIconColor = AmethystBright,
-                                        selectedTextColor = AmethystBright,
-                                        indicatorColor = AmethystContainer,
-                                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                        selectedIconColor = HoloCyan,
+                                        selectedTextColor = HoloCyan,
+                                        indicatorColor = DeepSpaceSurfaceHigh.copy(alpha = 0.72f),
+                                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
                                     ),
                                     modifier = Modifier.testTag("nav_${dest.route}")
                                 )
@@ -348,9 +373,10 @@ private fun DarkAssistantApp(
             ) {
                 if (useRail) {
                     NavigationRail(
-                        containerColor = ObsidianLowest,
+                        containerColor = DeepSpaceLowest,
                         contentColor = MaterialTheme.colorScheme.onSurface
                     ) {
+                        Spacer(modifier = Modifier.height(8.dp))
                         AppDestination.entries.forEach { dest ->
                             val selected = currentDestination == dest
                             NavigationRailItem(
@@ -369,9 +395,9 @@ private fun DarkAssistantApp(
                                     )
                                 },
                                 colors = NavigationRailItemDefaults.colors(
-                                    selectedIconColor = AmethystBright,
-                                    selectedTextColor = AmethystBright,
-                                    indicatorColor = AmethystContainer,
+                                    selectedIconColor = MaterialTheme.colorScheme.tertiary,
+                                    selectedTextColor = MaterialTheme.colorScheme.tertiary,
+                                    indicatorColor = MaterialTheme.colorScheme.primaryContainer,
                                     unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
                                     unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
                                 ),
@@ -403,21 +429,33 @@ private fun DarkAssistantApp(
                             onRetryLast = viewModel::retryLastCommand,
                             onDismissExchange = viewModel::dismissLatestExchange,
                             onDismissBanner = viewModel::clearBanner,
-                            onShowMessage = showMessage
+                            onShowMessage = showMessage,
+                            canRollbackUi = canRollbackUi,
+                            pendingUiAdjustment = pendingUiAdjustment,
+                            onApplyPendingUi = viewModel::applyPendingUiAdjustment,
+                            onDismissPendingUi = viewModel::dismissPendingUiAdjustment,
+                            onRollbackUi = viewModel::rollbackUiConfig
                         )
 
-                        AppDestination.HISTORY -> HistoryScreen(
-                            entries = historyEntries,
+                        AppDestination.MEMORY -> MemoryScreen(
+                            memories = memoryEntries,
+                            historyEntries = historyEntries,
                             isCloudLinked = cloudAccount.isSignedIn,
+                            onAddMemory = viewModel::addMemory,
+                            onUpdateMemory = viewModel::updateMemory,
+                            onDeleteMemory = viewModel::deleteMemory,
                             onReplaySpeech = viewModel::speakText,
-                            onDeleteRecord = viewModel::deleteHistoryRecord,
-                            onClearAll = viewModel::clearAllHistory,
+                            onDeleteHistoryRecord = viewModel::deleteHistoryRecord,
+                            onClearAllHistory = viewModel::clearAllHistory,
                             onShowMessage = showMessage
                         )
 
-                        AppDestination.SKILLS -> SkillsScreen(
+                        AppDestination.SKILLS -> EvolutionScreen(
                             telemetry = coreState.telemetry,
                             skills = viewModel.skillCatalog,
+                            evolutions = skillEvolutions,
+                            isGeneratingProposal = isGeneratingProposal,
+                            proposalFeedback = proposalFeedback,
                             onRefreshTelemetry = viewModel::refreshTelemetry,
                             onToggleTorch = viewModel::toggleTorchDirect,
                             onExecuteSkill = { skill ->
@@ -427,7 +465,30 @@ private fun DarkAssistantApp(
                                     currentDestination = AppDestination.CORE
                                 }
                                 viewModel.executeSkillFromCatalog(skill)
-                            }
+                            },
+                            onGenerateProposal = viewModel::generateSkillProposal,
+                            onRunEvolutionTest = viewModel::runEvolutionSelfTest,
+                            onAuthorizeAndApply = viewModel::authorizeAndApplyEvolution,
+                            onRollbackEvolution = viewModel::rollbackEvolution,
+                            uiConfig = uiConfig,
+                            canRollbackUi = canRollbackUi,
+                            pendingUiAdjustment = pendingUiAdjustment,
+                            maintenanceReport = maintenanceReport,
+                            isRunningMaintenance = isRunningMaintenance,
+                            maintenanceFeedback = maintenanceFeedback,
+                            onSelectTheme = { viewModel.setThemePreset(it) },
+                            onSelectHoloScale = { viewModel.setHoloScale(it) },
+                            onSelectDensity = { viewModel.setUiDensity(it) },
+                            onToggleOrbitalRings = viewModel::setShowOrbitalRings,
+                            onToggleScanline = viewModel::setShowScanline,
+                            onToggleAutoApplyUi = viewModel::setAutoApplyUiAdjustments,
+                            onApplyPendingUi = viewModel::applyPendingUiAdjustment,
+                            onDismissPendingUi = viewModel::dismissPendingUiAdjustment,
+                            onRollbackUi = viewModel::rollbackUiConfig,
+                            onResetUiDefault = viewModel::resetUiConfigToDefault,
+                            onRunDiagnostics = { viewModel.runSystemDiagnostics(showBanner = false) },
+                            onRunAutoMaintenance = viewModel::runSafeAutoMaintenance,
+                            onCleanCache = { viewModel.cleanSafeCache(showBanner = false) }
                         )
 
                         AppDestination.IMAGE -> ImageGenScreen(
@@ -448,6 +509,8 @@ private fun DarkAssistantApp(
                             onSelectSarcasm = viewModel::setSarcasmLevel,
                             onSelectArchetype = viewModel::setArchetype,
                             onToggleAutoSpeak = viewModel::toggleAutoSpeak,
+                            onToggleReducedMotion = viewModel::setReducedMotion,
+                            moduleDiagnostics = moduleDiagnostics,
                             onChangePitch = viewModel::setVoicePitch,
                             onChangeRate = viewModel::setVoiceRate,
                             onTestVoice = viewModel::testPersonaVoice,
@@ -513,6 +576,123 @@ private fun DarkAssistantApp(
                                     showMessage("Link de atualização inválido.")
                                 }
                             }
+                        )
+                    }
+                }
+
+                // Right Supporting Console Pane on Expanded/Desktop Widths
+                if (showRightConsolePane) {
+                    RightSystemConsolePane(
+                        diagnostics = moduleDiagnostics,
+                        appliedEvolutionsCount = skillEvolutions.count { it.approvalStatus == EvolutionApprovalStatus.APPLIED },
+                        batteryPercent = coreState.telemetry.batteryPercent,
+                        timeText = coreState.telemetry.formattedTime
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RightSystemConsolePane(
+    diagnostics: List<ModuleDiagnostic>,
+    appliedEvolutionsCount: Int,
+    batteryPercent: Int,
+    timeText: String
+) {
+    Column(
+        modifier = Modifier
+            .width(276.dp)
+            .fillMaxHeight()
+            .background(DeepSpaceLowest)
+            .border(1.dp, HoloBorderSubtle)
+            .verticalScroll(rememberScrollState())
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Text(
+            text = "PAINEL OPERACIONAL",
+            style = MaterialTheme.typography.labelMedium,
+            color = HoloCyan
+        )
+        Surface(
+            color = DeepSpaceSurface,
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .border(1.dp, HoloBorder, RoundedCornerShape(14.dp))
+        ) {
+            Column(
+                modifier = Modifier.padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("Hora", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(timeText, style = MaterialTheme.typography.labelMedium, color = HoloCyan)
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("Bateria", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        if (batteryPercent >= 0) "$batteryPercent%" else "--",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = EmeraldOnline
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("Evoluções", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("$appliedEvolutionsCount aplicadas", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface)
+                }
+            }
+        }
+
+        Text(
+            text = "MÓDULOS ATIVOS",
+            style = MaterialTheme.typography.labelMedium,
+            color = HoloCyan
+        )
+        diagnostics.forEach { mod ->
+            Surface(
+                color = DeepSpaceSurface,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, HoloBorderSubtle, RoundedCornerShape(12.dp))
+            ) {
+                Row(
+                    modifier = Modifier.padding(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(if (mod.isActive) EmeraldOnline else ErrorCoral)
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = mod.name,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = mod.statusLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }

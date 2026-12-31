@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "IA das Trevas"
+rootProject.name = "GEME"
 
 include(":app")

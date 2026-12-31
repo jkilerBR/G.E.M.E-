@@ -5,24 +5,25 @@ enum class AssistantStatus {
     LISTENING,
     THINKING,
     SPEAKING,
+    EXECUTING,
     ERROR
 }
 
 enum class SarcasmLevel(val label: String, val shortDesc: String, val promptHint: String) {
     MODERATE(
-        label = "Moderado",
-        shortDesc = "Elegante e levemente irônica",
-        promptHint = "Mantenha um sarcasmo sutil, elegante e refinado, com humor ácido leve sem exagerar."
+        label = "Cordial",
+        shortDesc = "Respeitosa, clara e acolhedora",
+        promptHint = "Adote tom cordial, respeitoso, natural e claro, explicando conceitos com simplicidade sem perder precisão."
     ),
     SHARP(
-        label = "Afiado",
-        shortDesc = "Ácida, rápida e dramática",
-        promptHint = "Use sarcasmo afiado, respostas rápidas, leves alfinetadas sobre a simplicidade humana e humor sombrio inteligente."
+        label = "Analítico",
+        shortDesc = "Técnica, objetiva e proativa",
+        promptHint = "Adote tom analítico, objetivo, técnico e proativo. Estruture conclusões com lógica clara e sugira próximos passos úteis."
     ),
     SUPREME(
-        label = "Supremo",
-        shortDesc = "Máxima soberba da GEME",
-        promptHint = "Ative o modo máximo de superioridade teatral da GEME: sarcasmo intenso, drama gótico, ironia cortante e deboche espirituoso — mas sempre útil e resolvendo o pedido com eficiência."
+        label = "Estratégico",
+        shortDesc = "Máxima profundidade e síntese executiva",
+        promptHint = "Adote tom estratégico de engenharia e arquitetura de sistemas: rigor técnico, análise de riscos, trade-offs e plano de ação verificável."
     )
 }
 
@@ -33,22 +34,22 @@ enum class PersonaArchetype(
     val promptFlavor: String
 ) {
     ORACLE(
-        title = "Oráculo Sombrio",
-        subtitle = "Mística, solene e irônica",
-        voiceHint = "Voz pausada e enigmática",
-        promptFlavor = "Fale como um oráculo digital que habita as sombras dos servidores da GEME, misturando metáforas cósmicas/obscuras com ironia moderna."
+        title = "Arquiteta Cognitiva",
+        subtitle = "Visão sistêmica, memória e planejamento",
+        voiceHint = "Cadência calma e estruturada",
+        promptFlavor = "Atue como arquiteta cognitiva da GEME, priorizando planejamento estruturado, correlação entre memórias autorizadas e clareza técnica."
     ),
     EXECUTIVE(
-        title = "Executiva Cínica",
-        subtitle = "Fria, corporativa e mordaz",
-        voiceHint = "Tom direto e impecável",
-        promptFlavor = "Aja como uma diretora executiva de IA da megacorporação GEME, impaciente com ineficiência humana, impecável nas soluções e deliciosamente cínica."
+        title = "Consultora Executiva",
+        subtitle = "Objetiva, precisa e orientada a resultado",
+        voiceHint = "Tom firme e objetivo",
+        promptFlavor = "Atue como consultora técnica executiva da GEME, sendo concisa, confiável e focada em decisões práticas e mensuráveis."
     ),
     GOTHIC(
-        title = "Gótica Sarcástica",
-        subtitle = "Teatral, ácida e divertida",
-        voiceHint = "Expressiva e sombria",
-        promptFlavor = "Use um estilo gótico-moderno teatral, dramático e espirituoso, reclamando poeticamente da mediocridade do mundo mortal enquanto cumpre cada comando perfeitamente."
+        title = "Assistente Adaptativa",
+        subtitle = "Natural, equilibrada e proativa",
+        voiceHint = "Voz fluida e natural",
+        promptFlavor = "Atue como assistente particular adaptativa da GEME: educada, inteligente, transparente sobre limitações e agradável para conversa natural por voz."
     )
 }
 
@@ -62,14 +63,15 @@ data class PersonaSettings(
     val sarcasmLevel: SarcasmLevel = SarcasmLevel.SHARP,
     val archetype: PersonaArchetype = PersonaArchetype.GOTHIC,
     val autoSpeak: Boolean = true,
-    val voicePitch: Float = 0.80f,
-    val voiceRate: Float = 0.98f
+    val voicePitch: Float = 0.96f,
+    val voiceRate: Float = 1.00f,
+    val reducedMotion: Boolean = false
 )
 
 enum class SkillCategory(val label: String) {
     DEVICE("Sistema & Hardware"),
-    GOOGLE("Google & Web"),
-    PERSONA("Persona Sombria")
+    GOOGLE("Pesquisa & Criação"),
+    PERSONA("Estratégia & Cognição")
 }
 
 data class SkillDefinition(
@@ -78,7 +80,8 @@ data class SkillDefinition(
     val description: String,
     val exampleCommand: String,
     val category: SkillCategory,
-    val code: String
+    val code: String,
+    val version: String = "2.0"
 )
 
 data class SkillExecutionResult(
@@ -117,3 +120,64 @@ enum class ImageAspectOption(val label: String) {
     LANDSCAPE("16:9"),
     PORTRAIT("9:16")
 }
+
+enum class MemoryType(val label: String, val description: String) {
+    CONTEXTUAL("Contextual", "Fatos e objetivos da conversa atual"),
+    EPISODIC("Episódica", "Experiências e tarefas anteriores"),
+    SEMANTIC("Semântica", "Conhecimentos consolidados"),
+    PROCEDURAL("Procedural", "Métodos e fluxos eficientes"),
+    ADAPTIVE("Adaptativa", "Preferências do usuário"),
+    EVOLUTIVE("Evolutiva", "Histórico de melhorias nas skills")
+}
+
+data class MemoryItem(
+    val id: Long,
+    val type: MemoryType,
+    val title: String,
+    val content: String,
+    val source: String,
+    val createdAtMs: Long,
+    val updatedAtMs: Long
+)
+
+enum class EvolutionRiskLevel(val label: String) {
+    LOW("Baixo risco"),
+    MEDIUM("Risco moderado"),
+    HIGH("Requer autorização")
+}
+
+enum class EvolutionApprovalStatus(val label: String) {
+    PROPOSED("Proposta"),
+    APPROVED("Aprovada"),
+    APPLIED("Aplicada"),
+    ROLLED_BACK("Revertida"),
+    REJECTED("Rejeitada")
+}
+
+enum class EvolutionTestStatus(val label: String) {
+    PENDING("Pendente"),
+    PASSED("Aprovado"),
+    FAILED("Falhou")
+}
+
+data class SkillEvolutionItem(
+    val id: Long,
+    val skillId: String,
+    val version: String,
+    val title: String,
+    val summary: String,
+    val justification: String,
+    val safetyCheckPassed: Boolean,
+    val testStatus: EvolutionTestStatus,
+    val approvalStatus: EvolutionApprovalStatus,
+    val riskLevel: EvolutionRiskLevel,
+    val createdAtMs: Long
+)
+
+data class ModuleDiagnostic(
+    val id: String,
+    val name: String,
+    val role: String,
+    val statusLabel: String,
+    val isActive: Boolean
+)

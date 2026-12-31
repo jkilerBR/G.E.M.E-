@@ -1,6 +1,6 @@
 {
-  "name": "IA das Trevas",
-  "description": "Assistente virtual de voz com persona sombria e sarcástica da GEME, impulsionada por IA Gemini.",
+  "name": "GEME",
+  "description": "Sistema de Inteligência Artificial Evolutiva 2.0 da GEME com holograma digital, memória persistente e evolução controlada de skills.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

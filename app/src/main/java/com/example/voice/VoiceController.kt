@@ -241,6 +241,9 @@ class VoiceController(
     companion object {
         internal fun sanitizeForSpeech(raw: String): String {
             return raw
+                .replace(Regex("\\[REA[CÇ][AÃ]O\\s*:\\s*[A-Z_]+\\s*\\]\\s*", RegexOption.IGNORE_CASE), "")
+                .replace(Regex("\\[AJUSTE_UI\\s*:\\s*[^\\]]+\\]\\s*", RegexOption.IGNORE_CASE), "")
+                .replace(Regex("\\[MANUTENCAO\\s*:\\s*[A-Z_]+\\s*\\]\\s*", RegexOption.IGNORE_CASE), "")
                 .replace(Regex("\\[SKILL[^\\]]*]\\s*", RegexOption.IGNORE_CASE), "")
                 .replace(Regex("\\bSK-[A-Z0-9_-]+\\b\\s*[•\\-:—]?\\s*", RegexOption.IGNORE_CASE), "")
                 .replace(Regex("[*_`#~]+"), "")
@@ -254,7 +257,7 @@ class VoiceController(
         return Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, "pt-BR")
-            putExtra(RecognizerIntent.EXTRA_PROMPT, "Fale com a IA das Trevas (GEME)…")
+            putExtra(RecognizerIntent.EXTRA_PROMPT, "Fale com a GEME…")
         }
     }
 

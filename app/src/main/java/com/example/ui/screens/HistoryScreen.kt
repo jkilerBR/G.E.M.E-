@@ -172,8 +172,8 @@ fun HistoryScreen(
             .background(
                 Brush.verticalGradient(
                     colorStops = arrayOf(
-                        0.0f to Color(0xFF1A0D2B),
-                        0.28f to Color(0xFF0E0916),
+                        0.0f to Color(0xFF071329),
+                        0.28f to Color(0xFF050C1A),
                         1.0f to ObsidianVoid
                     )
                 )
@@ -402,7 +402,7 @@ fun HistoryScreen(
                             onCopy = {
                                 runCatching {
                                     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                    clipboard?.setPrimaryClip(ClipData.newPlainText("IA das Trevas", entry.aiText))
+                                    clipboard?.setPrimaryClip(ClipData.newPlainText("GEME", entry.aiText))
                                     onShowMessage(copiedMsg)
                                 }
                             },

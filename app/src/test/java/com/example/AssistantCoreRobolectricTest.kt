@@ -62,11 +62,11 @@ class AssistantCoreRobolectricTest {
     @Test
     fun `app identity and new overlay and widget strings are present`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        assertEquals("IA das Trevas", context.getString(R.string.app_name))
+        assertEquals("GEME", context.getString(R.string.app_name))
         assertEquals("GEME", context.getString(R.string.brand_company))
-        assertFalse(context.getString(R.string.history_empty_subtitle).contains("G.E.M.E"))
-        assertFalse(context.getString(R.string.persona_about_body).contains("G.E.M.E"))
-        assertFalse(context.getString(R.string.widget_subtitle).contains("G.E.M.E"))
+        assertTrue(context.getString(R.string.history_empty_subtitle).contains("GEME"))
+        assertTrue(context.getString(R.string.persona_about_body).contains("GEME"))
+        assertTrue(context.getString(R.string.widget_subtitle).contains("GEME"))
         assertTrue(context.getString(R.string.widget_prompt).isNotBlank())
         assertTrue(context.getString(R.string.account_link_button).isNotBlank())
         assertTrue(context.getString(R.string.overlay_open_sheet_button).isNotBlank())

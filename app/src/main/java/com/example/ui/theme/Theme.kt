@@ -5,41 +5,48 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.unit.dp
+import com.example.model.AdaptiveUiConfig
+import com.example.model.UiThemePreset
 
-private val DarkAiColorScheme = darkColorScheme(
-    primary = AmethystPrimary,
+val LocalAdaptiveUiConfig = staticCompositionLocalOf { AdaptiveUiConfig() }
+
+private fun buildColorScheme(preset: UiThemePreset) = darkColorScheme(
+    primary = preset.primary,
     onPrimary = TextPrimary,
-    primaryContainer = AmethystContainer,
-    onPrimaryContainer = AmethystGlow,
-    secondary = CrimsonSecondary,
+    primaryContainer = preset.primaryContainer,
+    onPrimaryContainer = preset.accent,
+    secondary = preset.secondary,
     onSecondary = TextPrimary,
-    secondaryContainer = CrimsonContainer,
-    onSecondaryContainer = CrimsonBright,
-    tertiary = AbyssalCyan,
-    onTertiary = ObsidianVoid,
-    tertiaryContainer = AbyssalCyanContainer,
+    secondaryContainer = preset.secondaryContainer,
+    onSecondaryContainer = preset.primaryBright,
+    tertiary = preset.accent,
+    onTertiary = DeepSpaceVoid,
+    tertiaryContainer = preset.accentContainer,
     onTertiaryContainer = TextPrimary,
-    background = ObsidianVoid,
+    background = DeepSpaceVoid,
     onBackground = TextPrimary,
-    surface = ObsidianLowest,
+    surface = DeepSpaceLowest,
     onSurface = TextPrimary,
-    surfaceVariant = ObsidianSurfaceHigh,
+    surfaceVariant = DeepSpaceSurfaceHigh,
     onSurfaceVariant = TextSecondary,
-    surfaceContainerLowest = ObsidianVoid,
-    surfaceContainerLow = ObsidianLowest,
-    surfaceContainer = ObsidianSurface,
-    surfaceContainerHigh = ObsidianSurfaceHigh,
-    surfaceContainerHighest = ObsidianSurfaceHighest,
-    outline = ObsidianBorder,
-    outlineVariant = ObsidianBorderSubtle,
-    error = CrimsonBright,
-    onError = ObsidianVoid,
-    errorContainer = CrimsonContainer,
-    onErrorContainer = OnCrimson
+    surfaceContainerLowest = DeepSpaceVoid,
+    surfaceContainerLow = DeepSpaceLowest,
+    surfaceContainer = DeepSpaceSurface,
+    surfaceContainerHigh = DeepSpaceSurfaceHigh,
+    surfaceContainerHighest = DeepSpaceSurfaceHighest,
+    outline = preset.borderColor,
+    outlineVariant = HoloBorderSubtle,
+    error = ErrorCoral,
+    onError = DeepSpaceVoid,
+    errorContainer = ErrorContainer,
+    onErrorContainer = OnErrorContainer
 )
 
-private val DarkAiShapes = Shapes(
+private val GemeShapes = Shapes(
     small = RoundedCornerShape(10.dp),
     medium = RoundedCornerShape(16.dp),
     large = RoundedCornerShape(22.dp),
@@ -48,12 +55,18 @@ private val DarkAiShapes = Shapes(
 
 @Composable
 fun IADasTrevasTheme(
+    uiConfig: AdaptiveUiConfig = AdaptiveUiConfig(),
     content: @Composable () -> Unit
 ) {
-    MaterialTheme(
-        colorScheme = DarkAiColorScheme,
-        typography = Typography,
-        shapes = DarkAiShapes,
-        content = content
-    )
+    val scheme = remember(uiConfig.themePreset) {
+        buildColorScheme(uiConfig.themePreset)
+    }
+    CompositionLocalProvider(LocalAdaptiveUiConfig provides uiConfig) {
+        MaterialTheme(
+            colorScheme = scheme,
+            typography = Typography,
+            shapes = GemeShapes,
+            content = content
+        )
+    }
 }

@@ -112,8 +112,8 @@ fun SkillsScreen(
             .background(
                 Brush.verticalGradient(
                     colorStops = arrayOf(
-                        0.0f to Color(0xFF1A0D2B),
-                        0.28f to Color(0xFF0E0916),
+                        0.0f to Color(0xFF071329),
+                        0.28f to Color(0xFF050C1A),
                         1.0f to ObsidianVoid
                     )
                 )

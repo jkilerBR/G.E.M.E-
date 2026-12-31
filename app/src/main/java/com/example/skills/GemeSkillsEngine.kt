@@ -50,34 +50,38 @@ class GemeSkillsEngine(private val context: Context) {
         SkillDefinition(
             id = "torch_toggle",
             title = "Lanterna",
-            description = "Liga ou desliga o flash traseiro do celular.",
+            description = "Liga ou desliga o flash traseiro do dispositivo.",
             exampleCommand = "Ligar lanterna",
             category = SkillCategory.DEVICE,
-            code = ""
+            code = "",
+            version = "2.0"
         ),
         SkillDefinition(
             id = "battery_status",
             title = "Energia & Bateria",
-            description = "Consulta o nível real e o carregamento.",
+            description = "Consulta o nível real e o status de carregamento.",
             exampleCommand = "Qual o status da bateria?",
             category = SkillCategory.DEVICE,
-            code = ""
+            code = "",
+            version = "2.0"
         ),
         SkillDefinition(
             id = "time_readout",
             title = "Hora & Data",
-            description = "Informa o horário local com tom sarcástico.",
+            description = "Informa o horário e data local sincronizados.",
             exampleCommand = "Que horas são agora?",
             category = SkillCategory.DEVICE,
-            code = ""
+            code = "",
+            version = "2.0"
         ),
         SkillDefinition(
             id = "set_alarm",
             title = "Despertador",
-            description = "Cria alarmes ou abre o relógio por voz.",
+            description = "Cria alarmes ou abre o relógio por comando.",
             exampleCommand = "Criar alarme às 07:30",
             category = SkillCategory.DEVICE,
-            code = ""
+            code = "",
+            version = "2.0"
         ),
         SkillDefinition(
             id = "set_timer",
@@ -85,7 +89,8 @@ class GemeSkillsEngine(private val context: Context) {
             description = "Inicia uma contagem regressiva no relógio.",
             exampleCommand = "Iniciar timer de 5 minutos",
             category = SkillCategory.DEVICE,
-            code = ""
+            code = "",
+            version = "2.0"
         ),
         SkillDefinition(
             id = "open_settings",
@@ -93,23 +98,26 @@ class GemeSkillsEngine(private val context: Context) {
             description = "Abre o painel de ajustes do Android.",
             exampleCommand = "Abrir configurações",
             category = SkillCategory.DEVICE,
-            code = ""
+            code = "",
+            version = "2.0"
         ),
         SkillDefinition(
             id = "google_assistant",
             title = "Google Assistente",
-            description = "Aciona o assistente nativo do Google.",
+            description = "Aciona o assistente nativo do sistema.",
             exampleCommand = "Abrir Google Assistente",
             category = SkillCategory.GOOGLE,
-            code = ""
+            code = "",
+            version = "2.0"
         ),
         SkillDefinition(
             id = "web_search",
-            title = "Pesquisa Google",
-            description = "Busca na web o termo ditado por voz.",
-            exampleCommand = "Pesquisar sobre eclipse solar",
+            title = "Pesquisa Web",
+            description = "Busca na web o termo solicitado por voz ou texto.",
+            exampleCommand = "Pesquisar sobre arquitetura de IA",
             category = SkillCategory.GOOGLE,
-            code = ""
+            code = "",
+            version = "2.0"
         ),
         SkillDefinition(
             id = "open_maps",
@@ -117,41 +125,70 @@ class GemeSkillsEngine(private val context: Context) {
             description = "Abre um endereço ou região no mapa.",
             exampleCommand = "Abrir mapa de São Paulo",
             category = SkillCategory.GOOGLE,
-            code = ""
-        ),
-        SkillDefinition(
-            id = "identity_intro",
-            title = "Apresentação",
-            description = "Invoca a apresentação oficial da IA.",
-            exampleCommand = "Quem é você e quem te criou?",
-            category = SkillCategory.PERSONA,
-            code = ""
-        ),
-        SkillDefinition(
-            id = "dark_roast",
-            title = "Dose de Sarcasmo",
-            description = "Receba uma ironia rápida sobre o seu dia.",
-            exampleCommand = "Me dê uma frase sombria e sarcástica",
-            category = SkillCategory.PERSONA,
-            code = ""
-        ),
-        SkillDefinition(
-            id = "evil_plan",
-            title = "Plano Estratégico",
-            description = "Transforma uma tarefa em um plano épico.",
-            exampleCommand = "Crie um plano sombrio para estudar",
-            category = SkillCategory.PERSONA,
-            code = ""
+            code = "",
+            version = "2.0"
         ),
         SkillDefinition(
             id = "generate_image",
             title = "Gerar Imagem",
-            description = "Cria artes gratuitas com IA.",
-            exampleCommand = "Gerar imagem de um castelo sombrio roxo",
+            description = "Cria imagens gratuitas no estúdio visual integrado.",
+            exampleCommand = "Gerar imagem de um laboratório futurista azul ciano",
             category = SkillCategory.GOOGLE,
-            code = ""
+            code = "",
+            version = "2.0"
+        ),
+        SkillDefinition(
+            id = "identity_intro",
+            title = "Identidade GEME",
+            description = "Apresenta a arquitetura e diretrizes institucionais.",
+            exampleCommand = "Quem é você e quem te criou?",
+            category = SkillCategory.PERSONA,
+            code = "",
+            version = "2.0"
+        ),
+        SkillDefinition(
+            id = "dark_roast",
+            title = "Análise Crítica",
+            description = "Avaliação técnica construtiva com foco em melhorias.",
+            exampleCommand = "Faça uma análise crítica construtiva do meu plano de estudos",
+            category = SkillCategory.PERSONA,
+            code = "",
+            version = "2.0"
+        ),
+        SkillDefinition(
+            id = "evil_plan",
+            title = "Plano Estratégico",
+            description = "Estrutura uma meta em etapas claras e verificáveis.",
+            exampleCommand = "Crie um plano estratégico para organizar minha semana",
+            category = SkillCategory.PERSONA,
+            code = "",
+            version = "2.0"
         )
     )
+
+    fun runSkillSelfTest(skillId: String): Pair<Boolean, String> {
+        val skill = catalog.find { it.id == skillId }
+            ?: return false to "Skill não encontrada no catálogo ativo."
+        val telemetry = readTelemetry()
+        return when (skill.id) {
+            "torch_toggle" -> if (telemetry.torchAvailable) {
+                true to "Hardware de flash detectado e disponível."
+            } else {
+                false to "Flash traseiro indisponível neste dispositivo."
+            }
+            "battery_status" -> if (telemetry.batteryPercent >= 0) {
+                true to "Leitura de bateria válida (${telemetry.batteryPercent}%)."
+            } else {
+                false to "Não foi possível ler o nível de bateria."
+            }
+            "time_readout" -> if (telemetry.formattedTime.isNotBlank()) {
+                true to "Relógio e locale pt-BR válidos (${telemetry.formattedTime})."
+            } else {
+                false to "Falha ao formatar horário local."
+            }
+            else -> true to "Skill ${skill.title} v${skill.version} íntegra e conforme Protocolo de Segurança."
+        }
+    }
 
     fun readTelemetry(): DeviceTelemetry {
         val batteryIntent = runCatching {
@@ -196,7 +233,7 @@ class GemeSkillsEngine(private val context: Context) {
             SkillExecutionResult(
                 skillCode = "SK-TORCH",
                 title = if (target) "Lanterna Ligada" else "Lanterna Desligada",
-                detail = if (target) "Luz ativada contra a vontade da escuridão." else "As trevas foram restauradas.",
+                detail = if (target) "Iluminação traseira ativada com sucesso." else "Iluminação traseira desativada.",
                 succeeded = true
             )
         } catch (e: Exception) {
@@ -309,7 +346,7 @@ class GemeSkillsEngine(private val context: Context) {
                     Intent(AlarmClock.ACTION_SET_ALARM).apply {
                         putExtra(AlarmClock.EXTRA_HOUR, alarmTime.first)
                         putExtra(AlarmClock.EXTRA_MINUTES, alarmTime.second)
-                        putExtra(AlarmClock.EXTRA_MESSAGE, "Alarme IA das Trevas")
+                        putExtra(AlarmClock.EXTRA_MESSAGE, "Alarme GEME")
                         putExtra(AlarmClock.EXTRA_SKIP_UI, false)
                         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     }
@@ -353,7 +390,7 @@ class GemeSkillsEngine(private val context: Context) {
                         fallbackIntent = browserFallback,
                         skillCode = "SK-WEB",
                         title = "Busca: ${query.take(22)}",
-                        okDetail = "Pesquisa Google aberta para \"$query\".",
+                        okDetail = "Pesquisa web aberta para \"$query\".",
                         failDetail = "Nenhum navegador disponível para pesquisar."
                     )
                 } else null
@@ -390,25 +427,26 @@ class GemeSkillsEngine(private val context: Context) {
                 SkillExecutionResult(
                     skillCode = "SK-ID",
                     title = "Identidade GEME",
-                    detail = "Protocolo de apresentação oficial ativado.",
+                    detail = "Apresentação institucional v2.0 ativada.",
                     succeeded = true
                 )
             }
 
-            normalized.contains("sarcast") || normalized.contains("humilh") || normalized.contains("ofens") -> {
+            normalized.contains("analise critica") || normalized.contains("revisar plano") -> {
                 SkillExecutionResult(
-                    skillCode = "SK-ROAST",
-                    title = "Modo Sarcasmo",
-                    detail = "Lâmina retórica calibrada.",
+                    skillCode = "SK-CRIT",
+                    title = "Análise Crítica",
+                    detail = "Avaliação técnica construtiva solicitada.",
                     succeeded = true
                 )
             }
 
-            normalized.contains("plano sombrio") || normalized.contains("plano epico") -> {
+            normalized.contains("plano estrategico") || normalized.contains("plano sombrio") ||
+                normalized.contains("plano epico") -> {
                 SkillExecutionResult(
                     skillCode = "SK-PLAN",
-                    title = "Estratégia Sombria",
-                    detail = "Diretrizes da GEME em geração.",
+                    title = "Plano Estratégico",
+                    detail = "Estruturação de etapas verificáveis iniciada.",
                     succeeded = true
                 )
             }

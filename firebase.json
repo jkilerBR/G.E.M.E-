@@ -1,7 +1,7 @@
 {
   "firestore": [
     {
-      "database": "ai-studio-android-geme-b802c817-38b9-4fdf-8a87-85262d25b6b5",
+      "database": "ai-studio-android-geme-f8d26c21-36ab-499f-85f5-8dec4e92b93a",
       "rules": "firestore.rules"
     }
   ],

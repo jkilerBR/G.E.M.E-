@@ -65,9 +65,13 @@ import com.example.R
 import com.example.cloud.AppUpdateUiState
 import com.example.cloud.CloudAccountState
 import com.example.cloud.GITHUB_REPO_URL
+import com.example.model.ModuleDiagnostic
 import com.example.model.PersonaArchetype
 import com.example.model.PersonaSettings
 import com.example.model.SarcasmLevel
+import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Hub
 import com.example.ui.theme.AbyssalCyan
 import com.example.ui.theme.AmethystBright
 import com.example.ui.theme.AmethystContainer
@@ -92,6 +96,8 @@ fun PersonaScreen(
     onSelectSarcasm: (SarcasmLevel) -> Unit,
     onSelectArchetype: (PersonaArchetype) -> Unit,
     onToggleAutoSpeak: (Boolean) -> Unit,
+    onToggleReducedMotion: (Boolean) -> Unit = {},
+    moduleDiagnostics: List<ModuleDiagnostic> = emptyList(),
     onChangePitch: (Float) -> Unit,
     onChangeRate: (Float) -> Unit,
     onTestVoice: () -> Unit,
@@ -108,7 +114,7 @@ fun PersonaScreen(
     modifier: Modifier = Modifier
 ) {
     val emblemPreview = if (LocalInspectionMode.current) {
-        painterResource(R.drawable.img_geme_emblem)
+        painterResource(R.drawable.img_geme_logo_2_1798753534207)
     } else {
         null
     }
@@ -119,8 +125,8 @@ fun PersonaScreen(
             .background(
                 Brush.verticalGradient(
                     colorStops = arrayOf(
-                        0.0f to Color(0xFF1A0D2B),
-                        0.28f to Color(0xFF0E0916),
+                        0.0f to Color(0xFF071329),
+                        0.28f to Color(0xFF050C1A),
                         1.0f to ObsidianVoid
                     )
                 )
@@ -170,7 +176,7 @@ fun PersonaScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         AsyncImage(
-                            model = R.drawable.img_geme_emblem,
+                            model = R.drawable.img_geme_logo_2_1798753534207,
                             contentDescription = stringResource(R.string.geme_emblem_content_description),
                             placeholder = emblemPreview,
                             error = emblemPreview,
@@ -178,7 +184,7 @@ fun PersonaScreen(
                             modifier = Modifier
                                 .size(68.dp)
                                 .clip(RoundedCornerShape(16.dp))
-                                .border(1.dp, AmethystPrimary.copy(alpha = 0.5f), RoundedCornerShape(16.dp))
+                                .border(1.dp, AbyssalCyan.copy(alpha = 0.55f), RoundedCornerShape(16.dp))
                         )
                         Spacer(modifier = Modifier.width(14.dp))
                         Column(modifier = Modifier.weight(1f)) {
@@ -214,6 +220,164 @@ fun PersonaScreen(
                                     color = AbyssalCyan,
                                     maxLines = 1
                                 )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Humanity Safety Protocol Card (Immutable)
+            item {
+                Surface(
+                    color = ObsidianSurface.copy(alpha = 0.94f),
+                    shape = RoundedCornerShape(22.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(1.dp, EmeraldOnline.copy(alpha = 0.45f), RoundedCornerShape(22.dp))
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Security,
+                                contentDescription = null,
+                                tint = EmeraldOnline,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Text(
+                                text = stringResource(R.string.safety_protocol_title),
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        Text(
+                            text = stringResource(R.string.safety_protocol_body),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+
+            // Reduced Motion / Performance Accessibility Toggle
+            item {
+                Surface(
+                    color = ObsidianSurface.copy(alpha = 0.94f),
+                    shape = RoundedCornerShape(22.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(1.dp, ObsidianBorder, RoundedCornerShape(22.dp))
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Speed,
+                                contentDescription = null,
+                                tint = AbyssalCyan,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Column {
+                                Text(
+                                    text = stringResource(R.string.persona_low_perf_title),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = stringResource(R.string.persona_low_perf_desc),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Switch(
+                            checked = settings.reducedMotion,
+                            onCheckedChange = onToggleReducedMotion,
+                            colors = SwitchDefaults.colors(
+                                checkedTrackColor = AbyssalCyan,
+                                checkedThumbColor = Color.Black,
+                                uncheckedTrackColor = ObsidianSurfaceHigh,
+                                uncheckedBorderColor = ObsidianBorder
+                            ),
+                            modifier = Modifier.testTag("reduced_motion_switch")
+                        )
+                    }
+                }
+            }
+
+            // Real Logical Modules Diagnostic Card
+            if (moduleDiagnostics.isNotEmpty()) {
+                item {
+                    Surface(
+                        color = ObsidianSurface.copy(alpha = 0.94f),
+                        shape = RoundedCornerShape(22.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(1.dp, ObsidianBorder, RoundedCornerShape(22.dp))
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Hub,
+                                    contentDescription = null,
+                                    tint = AbyssalCyan,
+                                    modifier = Modifier.size(19.dp)
+                                )
+                                Text(
+                                    text = "Módulos Lógicos (Estado Real)",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                            moduleDiagnostics.forEach { mod ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(ObsidianSurfaceHigh)
+                                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = mod.name,
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Text(
+                                            text = mod.role,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    Text(
+                                        text = mod.statusLabel,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (mod.isActive) EmeraldOnline else CrimsonBright
+                                    )
+                                }
                             }
                         }
                     }
