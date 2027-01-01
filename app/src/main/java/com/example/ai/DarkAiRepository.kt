@@ -14,15 +14,21 @@ import com.example.model.SkillExecutionResult
 import com.example.model.UiAdjustmentPatch
 import com.example.model.UiDensityOption
 import com.example.model.UiThemePreset
+import com.example.model.WebSourceLink
 import com.google.firebase.Firebase
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
 import com.google.firebase.ai.type.Content
+import com.google.firebase.ai.type.FunctionCallPart
+import com.google.firebase.ai.type.FunctionDeclaration
+import com.google.firebase.ai.type.FunctionResponsePart
+import com.google.firebase.ai.type.GroundingMetadata
 import com.google.firebase.ai.type.QuotaExceededException
 import com.google.firebase.ai.type.RequestTimeoutException
 import com.google.firebase.ai.type.Schema
 import com.google.firebase.ai.type.ServerException
 import com.google.firebase.ai.type.ThinkingLevel
+import com.google.firebase.ai.type.Tool
 import com.google.firebase.ai.type.content
 import com.google.firebase.ai.type.generationConfig
 import com.google.firebase.ai.type.thinkingConfig
@@ -31,6 +37,9 @@ import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
 import org.json.JSONObject
 import java.util.concurrent.ConcurrentHashMap
 
@@ -42,8 +51,11 @@ internal const val FALLBACK_MODEL = "gemini-4-hydrogen"
 
 internal const val PRIMARY_TIMEOUT_MS = 12_000L
 internal const val FALLBACK_TIMEOUT_MS = 25_000L
+internal const val SEARCH_PRIMARY_TIMEOUT_MS = 22_000L
+internal const val SEARCH_FALLBACK_TIMEOUT_MS = 32_000L
 internal const val STRUCTURED_PRIMARY_TIMEOUT_MS = 25_000L
 internal const val STRUCTURED_FALLBACK_TIMEOUT_MS = 35_000L
+private const val MAX_TOOL_CALL_ROUNDS = 3
 
 private val TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:429|503|504)\\b")
 private val NON_TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:400|401|403)\\b")
@@ -88,7 +100,11 @@ data class AiReplyResult(
     val totalMs: Long,
     val reaction: HologramReaction? = null,
     val uiAdjustment: UiAdjustmentPatch? = null,
-    val maintenanceAction: MaintenanceActionType? = null
+    val maintenanceAction: MaintenanceActionType? = null,
+    val webSources: List<WebSourceLink> = emptyList(),
+    val webSearchQueries: List<String> = emptyList(),
+    val groundedAtLabel: String? = null,
+    val searchEngineLabel: String? = null
 )
 
 data class SkillProposalDraft(
@@ -101,9 +117,12 @@ data class SkillProposalDraft(
     val safetyNote: String
 )
 
-class DarkAiRepository {
+class DarkAiRepository(
+    private val webSearchClient: LiveWebSearchClient = LiveWebSearchClient()
+) {
 
     private val modelCache = ConcurrentHashMap<String, GenerativeModel>()
+    private val toolModelCache = ConcurrentHashMap<String, GenerativeModel>()
 
     internal fun buildSystemInstructionText(settings: PersonaSettings): String = """
         Você é GEME (versão 2.0), uma inteligência artificial particular desenvolvida pela empresa GEME (Gênese Estratégica de Mentes Evolutivas).
@@ -116,6 +135,13 @@ class DarkAiRepository {
         - Comunique-se de forma natural, clara e concisa (2 a 4 frases naturais para leitura por voz quando aplicável, sem excesso de markdown).
         - Modo operacional atual: ${settings.archetype.title} — ${settings.archetype.promptFlavor}
         - Estilo de comunicação: ${settings.sarcasmLevel.label} — ${settings.sarcasmLevel.promptHint}
+
+        PESQUISA EM TEMPO REAL NA INTERNET (ATIVA E AUTOMÁTICA):
+        - Você POSSUI acesso real à internet por meio das ferramentas integradas de pesquisa online (Google Search Grounding / Pesquisa Web ao vivo).
+        - NUNCA diga que opera apenas com dados locais ou que não possui acesso à internet em tempo real.
+        - Decida AUTOMATICAMENTE pesquisar na web sempre que a pergunta envolver informações atualizadas, recentes ou verificáveis: resultados de loterias (ex: Mega da Virada, Mega-Sena), notícias recentes, previsão do tempo, cotações financeiras, placares, datas de eventos ou dados públicos atuais.
+        - Ao responder com informações obtidas online, informe de forma objetiva os dados encontrados, cite as fontes consultadas e informe a data da informação. Os links verificáveis são exibidos automaticamente em cartões clicáveis abaixo da resposta.
+        - Nunca invente números, resultados, notícias ou datas. Se a pesquisa online falhar ou não trouxer confirmação confiável, informe com transparência a falha ou limitação.
 
         PROTOCOLO DE SEGURANÇA DA HUMANIDADE (IMUTÁVEL):
         - Respeite a dignidade humana e direitos fundamentais.
@@ -192,16 +218,38 @@ class DarkAiRepository {
         level: ThinkingLevel,
         settings: PersonaSettings
     ): GenerativeModel {
-        val key = "$modelName|${settings.archetype.name}|${settings.sarcasmLevel.name}"
+        val key = "search|$modelName|${settings.archetype.name}|${settings.sarcasmLevel.name}"
         return modelCache.getOrPut(key) {
             Firebase.ai.generativeModel(
                 modelName = modelName,
                 generationConfig = generationConfig {
-                    maxOutputTokens = 768
+                    maxOutputTokens = 1536
                     thinkingConfig = thinkingConfig {
                         thinkingLevel = level
                     }
                 },
+                tools = listOf(Tool.googleSearch()),
+                systemInstruction = content { text(buildSystemInstructionText(settings)) }
+            )
+        }
+    }
+
+    private fun getOrCreateFunctionCallingModel(
+        modelName: String,
+        level: ThinkingLevel,
+        settings: PersonaSettings
+    ): GenerativeModel {
+        val key = "fn|$modelName|${settings.archetype.name}|${settings.sarcasmLevel.name}"
+        return toolModelCache.getOrPut(key) {
+            Firebase.ai.generativeModel(
+                modelName = modelName,
+                generationConfig = generationConfig {
+                    maxOutputTokens = 1536
+                    thinkingConfig = thinkingConfig {
+                        thinkingLevel = level
+                    }
+                },
+                tools = listOf(Tool.functionDeclarations(buildLiveWebFunctionDeclarations())),
                 systemInstruction = content { text(buildSystemInstructionText(settings)) }
             )
         }
@@ -319,72 +367,254 @@ class DarkAiRepository {
         memoryContext: List<MemoryItem> = emptyList(),
         uiConfig: AdaptiveUiConfig = AdaptiveUiConfig(),
         onReactionDetected: (HologramReaction) -> Unit = {},
+        onSearchActivity: (String) -> Unit = {},
         onPartialText: (String) -> Unit
     ): AiReplyResult {
         val primaryModel = getOrCreateModel(PRIMARY_MODEL, ThinkingLevel.MINIMAL, settings)
         val fallbackModel = getOrCreateModel(FALLBACK_MODEL, ThinkingLevel.LOW, settings)
         val enrichedPrompt = buildEnrichedPrompt(userMessage, telemetry, skillResult, memoryContext, uiConfig)
+        val expectsSearch = likelyNeedsLiveWebSearch(userMessage)
+        val primaryTimeout = if (expectsSearch) SEARCH_PRIMARY_TIMEOUT_MS else PRIMARY_TIMEOUT_MS
+        val fallbackTimeout = if (expectsSearch) SEARCH_FALLBACK_TIMEOUT_MS else FALLBACK_TIMEOUT_MS
+        if (expectsSearch) {
+            onSearchActivity("Pesquisando fontes atualizadas…")
+        }
         val startedNs = System.nanoTime()
 
-        return runWithFallback(
-            primary = primaryModel,
-            primaryName = PRIMARY_MODEL,
-            fallback = fallbackModel,
-            fallbackName = FALLBACK_MODEL,
-            primaryTimeoutMs = PRIMARY_TIMEOUT_MS,
-            fallbackTimeoutMs = FALLBACK_TIMEOUT_MS
-        ) { model, activeModelName ->
-            val chat = model.startChat(history = conversationHistory)
-            val buffer = StringBuilder()
-            var firstTokenMs: Long? = null
-            var detectedReaction: HologramReaction? = null
+        return try {
+            runWithFallback(
+                primary = primaryModel,
+                primaryName = PRIMARY_MODEL,
+                fallback = fallbackModel,
+                fallbackName = FALLBACK_MODEL,
+                primaryTimeoutMs = primaryTimeout,
+                fallbackTimeoutMs = fallbackTimeout
+            ) { model, activeModelName ->
+                streamWithGoogleSearchGrounding(
+                    model = model,
+                    activeModelName = activeModelName,
+                    enrichedPrompt = enrichedPrompt,
+                    conversationHistory = conversationHistory,
+                    startedNs = startedNs,
+                    onReactionDetected = onReactionDetected,
+                    onSearchActivity = onSearchActivity,
+                    onPartialText = onPartialText
+                )
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (!isGroundingToolUnavailable(e)) {
+                throw e
+            }
+            Log.w(TAG, "Native Google Search grounding unavailable; switching to Function Calling live web tools", e)
+            onSearchActivity("Consultando ferramentas web ao vivo…")
+            runFunctionCallingWebReply(
+                settings = settings,
+                enrichedPrompt = enrichedPrompt,
+                conversationHistory = conversationHistory,
+                startedNs = startedNs,
+                onReactionDetected = onReactionDetected,
+                onSearchActivity = onSearchActivity,
+                onPartialText = onPartialText
+            )
+        }
+    }
 
-            chat.sendMessageStream(enrichedPrompt).collect { chunk ->
-                val delta = chunk.text
-                if (!delta.isNullOrEmpty()) {
-                    if (firstTokenMs == null) {
-                        firstTokenMs = (System.nanoTime() - startedNs) / 1_000_000L
+    private suspend fun streamWithGoogleSearchGrounding(
+        model: GenerativeModel,
+        activeModelName: String,
+        enrichedPrompt: String,
+        conversationHistory: List<Content>,
+        startedNs: Long,
+        onReactionDetected: (HologramReaction) -> Unit,
+        onSearchActivity: (String) -> Unit,
+        onPartialText: (String) -> Unit
+    ): AiReplyResult {
+        val chat = model.startChat(history = conversationHistory)
+        val buffer = StringBuilder()
+        var firstTokenMs: Long? = null
+        var detectedReaction: HologramReaction? = null
+        val collectedQueries = LinkedHashSet<String>()
+        val collectedSources = mutableListOf<WebSourceLink>()
+        var announcedSearch = false
+
+        chat.sendMessageStream(enrichedPrompt).collect { chunk ->
+            val metadata = chunk.candidates.firstOrNull()?.groundingMetadata
+            if (metadata != null) {
+                extractGroundingDetails(metadata, collectedQueries, collectedSources)
+                if (!announcedSearch && (collectedQueries.isNotEmpty() || collectedSources.isNotEmpty())) {
+                    announcedSearch = true
+                    onSearchActivity("Validando fontes no Google Search…")
+                }
+            }
+            val delta = chunk.text
+            if (!delta.isNullOrEmpty()) {
+                if (firstTokenMs == null) {
+                    firstTokenMs = (System.nanoTime() - startedNs) / 1_000_000L
+                }
+                buffer.append(delta)
+                val currentRaw = buffer.toString()
+                if (detectedReaction == null) {
+                    val parsed = parseReactionFromTag(currentRaw)
+                    if (parsed != null) {
+                        detectedReaction = parsed
+                        onReactionDetected(parsed)
                     }
-                    buffer.append(delta)
-                    val currentRaw = buffer.toString()
-                    if (detectedReaction == null) {
-                        val parsed = parseReactionFromTag(currentRaw)
-                        if (parsed != null) {
-                            detectedReaction = parsed
-                            onReactionDetected(parsed)
-                        }
-                    }
-                    if (!PARTIAL_CONTROL_PREFIX_REGEX.matches(currentRaw)) {
-                        val cleanPartial = stripInternalCodes(currentRaw)
-                        if (cleanPartial.isNotEmpty()) {
-                            onPartialText(cleanPartial)
-                        }
+                }
+                if (!PARTIAL_CONTROL_PREFIX_REGEX.matches(currentRaw)) {
+                    val cleanPartial = stripInternalCodes(currentRaw)
+                    if (cleanPartial.isNotEmpty()) {
+                        onPartialText(cleanPartial)
                     }
                 }
             }
+        }
+
+        val totalMs = (System.nanoTime() - startedNs) / 1_000_000L
+        val rawFinal = buffer.toString()
+        if (detectedReaction == null) {
+            detectedReaction = parseReactionFromTag(rawFinal)
+        }
+        val uiAdjustment = parseUiAdjustmentTag(rawFinal)
+        val maintenanceAction = parseMaintenanceTag(rawFinal)
+        val finalClean = stripInternalCodes(rawFinal)
+        val dedupedSources = LiveWebSearchClient.deduplicateSources(collectedSources)
+        val wasGrounded = dedupedSources.isNotEmpty() || collectedQueries.isNotEmpty()
+        Log.d(
+            TAG,
+            "Reply finished model=$activeModelName ttftMs=${firstTokenMs ?: totalMs} totalMs=$totalMs chars=${finalClean.length} grounded=$wasGrounded sources=${dedupedSources.size} queries=${collectedQueries.size} reaction=${detectedReaction?.name}"
+        )
+        return AiReplyResult(
+            text = finalClean,
+            modelUsed = activeModelName,
+            firstTokenMs = firstTokenMs ?: totalMs,
+            totalMs = totalMs,
+            reaction = detectedReaction,
+            uiAdjustment = uiAdjustment,
+            maintenanceAction = maintenanceAction,
+            webSources = dedupedSources,
+            webSearchQueries = collectedQueries.toList().take(4),
+            groundedAtLabel = if (wasGrounded) LiveWebSearchClient.formatCurrentTimestampPtBr() else null,
+            searchEngineLabel = if (wasGrounded) "Google Search" else null
+        )
+    }
+
+    private suspend fun runFunctionCallingWebReply(
+        settings: PersonaSettings,
+        enrichedPrompt: String,
+        conversationHistory: List<Content>,
+        startedNs: Long,
+        onReactionDetected: (HologramReaction) -> Unit,
+        onSearchActivity: (String) -> Unit,
+        onPartialText: (String) -> Unit
+    ): AiReplyResult {
+        val primaryFnModel = getOrCreateFunctionCallingModel(FALLBACK_MODEL, ThinkingLevel.LOW, settings)
+        val fallbackFnModel = getOrCreateFunctionCallingModel(PRIMARY_MODEL, ThinkingLevel.MINIMAL, settings)
+
+        return runWithFallback(
+            primary = primaryFnModel,
+            primaryName = FALLBACK_MODEL,
+            fallback = fallbackFnModel,
+            fallbackName = PRIMARY_MODEL,
+            primaryTimeoutMs = SEARCH_PRIMARY_TIMEOUT_MS,
+            fallbackTimeoutMs = SEARCH_FALLBACK_TIMEOUT_MS
+        ) { model, activeModelName ->
+            val chat = model.startChat(history = conversationHistory)
+            var response = chat.sendMessage(enrichedPrompt)
+            val collectedSources = mutableListOf<WebSourceLink>()
+            val collectedQueries = LinkedHashSet<String>()
+            val usedEngines = LinkedHashSet<String>()
+
+            var round = 0
+            while (response.functionCalls.isNotEmpty() && round < MAX_TOOL_CALL_ROUNDS) {
+                round++
+                val calls = response.functionCalls
+                val responseParts = mutableListOf<FunctionResponsePart>()
+                for (call in calls) {
+                    onSearchActivity(describeToolActivity(call.name))
+                    val argsMap = extractStringArgs(call)
+                    val outcome = webSearchClient.executeToolCall(call.name, argsMap)
+                    collectedSources.addAll(outcome.sources)
+                    outcome.queryLabel?.takeIf { it.isNotBlank() }?.let { collectedQueries.add(it) }
+                    if (outcome.sources.isNotEmpty()) {
+                        usedEngines.add(outcome.engineLabel)
+                    }
+                    val kotlinxObj = Json.parseToJsonElement(outcome.jsonPayload.toString()).jsonObject
+                    responseParts.add(
+                        FunctionResponsePart(
+                            name = call.name,
+                            response = kotlinxObj,
+                            id = call.id
+                        )
+                    )
+                }
+                Log.d(TAG, "Function calling round=$round parts=${responseParts.size} sourcesSoFar=${collectedSources.size}")
+                val toolResponseContent = content(role = "user") {
+                    for (part in responseParts) {
+                        part(part)
+                    }
+                }
+                response = chat.sendMessage(toolResponseContent)
+            }
 
             val totalMs = (System.nanoTime() - startedNs) / 1_000_000L
-            val rawFinal = buffer.toString()
-            if (detectedReaction == null) {
-                detectedReaction = parseReactionFromTag(rawFinal)
-            }
+            val rawFinal = response.text.orEmpty()
+            val detectedReaction = parseReactionFromTag(rawFinal)
+            detectedReaction?.let(onReactionDetected)
             val uiAdjustment = parseUiAdjustmentTag(rawFinal)
             val maintenanceAction = parseMaintenanceTag(rawFinal)
             val finalClean = stripInternalCodes(rawFinal)
-            Log.d(
-                TAG,
-                "Reply finished model=$activeModelName ttftMs=${firstTokenMs ?: totalMs} totalMs=$totalMs chars=${finalClean.length} reaction=${detectedReaction?.name} uiAdj=${uiAdjustment != null} maint=${maintenanceAction?.name}"
-            )
+            if (finalClean.isNotEmpty()) {
+                onPartialText(finalClean)
+            }
+            val dedupedSources = LiveWebSearchClient.deduplicateSources(collectedSources)
+            val wasGrounded = dedupedSources.isNotEmpty() || collectedQueries.isNotEmpty()
             AiReplyResult(
                 text = finalClean,
                 modelUsed = activeModelName,
-                firstTokenMs = firstTokenMs ?: totalMs,
+                firstTokenMs = totalMs,
                 totalMs = totalMs,
                 reaction = detectedReaction,
                 uiAdjustment = uiAdjustment,
-                maintenanceAction = maintenanceAction
+                maintenanceAction = maintenanceAction,
+                webSources = dedupedSources,
+                webSearchQueries = collectedQueries.toList().take(4),
+                groundedAtLabel = if (wasGrounded) LiveWebSearchClient.formatCurrentTimestampPtBr() else null,
+                searchEngineLabel = usedEngines.firstOrNull()
             )
         }
+    }
+
+    private fun extractStringArgs(call: FunctionCallPart): Map<String, String> =
+        call.args.mapValues { (_, element) ->
+            (element as? JsonPrimitive)?.content ?: element.toString().trim('"')
+        }
+
+    private fun describeToolActivity(toolName: String): String = when (toolName) {
+        LiveWebSearchClient.TOOL_WEATHER -> "Consultando previsão do tempo…"
+        LiveWebSearchClient.TOOL_CURRENCY -> "Consultando cotações em tempo real…"
+        LiveWebSearchClient.TOOL_LOTTERY -> "Consultando resultado oficial da Caixa…"
+        else -> "Pesquisando notícias e fontes na web…"
+    }
+
+    internal fun isGroundingToolUnavailable(e: Exception): Boolean {
+        val message = e.message.orEmpty().lowercase()
+        // Never swallow or bypass App Check errors.
+        if ("app check" in message) return false
+        val mentionsSearchTool = listOf(
+            "google_search",
+            "googlesearch",
+            "grounding",
+            "search tool",
+            "unsupported tool",
+            "tool is not supported",
+            "tools are not supported",
+            "billing"
+        ).any { it in message }
+        val isHttp400ToolReject = Regex("\\b400\\b").containsMatchIn(message) &&
+            ("tool" in message || "search" in message || "ground" in message)
+        return mentionsSearchTool || isHttp400ToolReject
     }
 
     internal fun isTransientAiFailure(e: Exception): Boolean {
@@ -499,5 +729,81 @@ class DarkAiRepository {
                 String.format(java.util.Locale.forLanguageTag("pt-BR"), "%.1fs", ms / 1000.0)
             }
         }
+
+        internal fun likelyNeedsLiveWebSearch(userMessage: String): Boolean {
+            val normalized = java.text.Normalizer.normalize(userMessage, java.text.Normalizer.Form.NFD)
+                .replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "")
+                .lowercase(java.util.Locale.ROOT)
+            val keywords = listOf(
+                "busque", "buscar", "pesquise", "pesquisar", "procure", "procurar",
+                "online", "internet", "web", "google", "fonte", "link",
+                "noticia", "noticias", "ultimas", "recente", "recentes", "atual", "atualizado",
+                "hoje", "ontem", "agora", "2025", "2026", "2027",
+                "mega", "virada", "loteria", "lotofacil", "quina", "sorteio", "concurso",
+                "clima", "tempo", "previsao", "chuva", "temperatura",
+                "dolar", "euro", "bitcoin", "btc", "cotacao", "cambio", "bolsa", "ibovespa", "acao", "preco",
+                "placar", "jogo", "campeonato", "resultado", "eleicao", "governo", "lei"
+            )
+            return keywords.any { kw -> Regex("\\b$kw").containsMatchIn(normalized) }
+        }
+
+        internal fun extractGroundingDetails(
+            metadata: GroundingMetadata,
+            outQueries: MutableSet<String>,
+            outSources: MutableList<WebSourceLink>
+        ) {
+            metadata.webSearchQueries.forEach { q ->
+                val clean = q.trim()
+                if (clean.isNotBlank()) outQueries.add(clean)
+            }
+            metadata.groundingChunks.forEach { chunk ->
+                val web = chunk.web ?: return@forEach
+                val uri = web.uri?.trim().orEmpty()
+                if (WebSourceLink.isSafeWebUrl(uri)) {
+                    outSources.add(
+                        WebSourceLink(
+                            title = web.title?.trim().orEmpty().ifBlank {
+                                web.domain?.trim().orEmpty().ifBlank {
+                                    WebSourceLink.extractHost(uri) ?: "Fonte web"
+                                }
+                            },
+                            uri = uri,
+                            domain = web.domain?.trim()?.takeIf { it.isNotBlank() }
+                        )
+                    )
+                }
+            }
+        }
+
+        internal fun buildLiveWebFunctionDeclarations(): List<FunctionDeclaration> = listOf(
+            FunctionDeclaration(
+                name = LiveWebSearchClient.TOOL_SEARCH_WEB_NEWS,
+                description = "Pesquisa notícias recentes, resultados de eventos, informações públicas e tópicos atuais na internet em português (Google News RSS e Wikipedia PT).",
+                parameters = mapOf(
+                    "consulta" to Schema.string(description = "Termos objetivos da pesquisa em português")
+                )
+            ),
+            FunctionDeclaration(
+                name = LiveWebSearchClient.TOOL_WEATHER,
+                description = "Consulta a previsão do tempo em tempo real para qualquer cidade via Open-Meteo.",
+                parameters = mapOf(
+                    "cidade" to Schema.string(description = "Nome da cidade, ex: São Paulo")
+                )
+            ),
+            FunctionDeclaration(
+                name = LiveWebSearchClient.TOOL_CURRENCY,
+                description = "Consulta cotações financeiras e câmbio em tempo real via AwesomeAPI Brasil.",
+                parameters = mapOf(
+                    "par_moeda" to Schema.string(description = "Pares separados por vírgula, ex: USD-BRL,EUR-BRL,BTC-BRL")
+                )
+            ),
+            FunctionDeclaration(
+                name = LiveWebSearchClient.TOOL_LOTTERY,
+                description = "Consulta o último resultado oficial de loterias da Caixa Econômica Federal.",
+                parameters = mapOf(
+                    "modalidade" to Schema.string(description = "Modalidade: megasena, lotofacil, quina, lotomania, duplasena, timemania, diadesorte, federal")
+                )
+            )
+        )
     }
 }

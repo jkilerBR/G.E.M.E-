@@ -134,4 +134,10 @@
     <string name="evolution_tab_skills">Skills</string>
     <string name="evolution_tab_proposals">Evoluções</string>
     <string name="evolution_propose_cta">Gerar proposta com IA</string>
+
+    <string name="web_sources_title">Fontes consultadas</string>
+    <string name="web_sources_queries_prefix">Busca: %1$s</string>
+    <string name="cd_open_source_link">Abrir fonte verificada no navegador</string>
+    <string name="web_source_invalid_url">Link inválido ou inseguro bloqueado.</string>
+    <string name="web_source_open_error">Nenhum navegador disponível para abrir esta fonte.</string>
 </resources>

@@ -100,6 +100,41 @@ data class DeviceTelemetry(
     val torchAvailable: Boolean
 )
 
+data class WebSourceLink(
+    val title: String,
+    val uri: String,
+    val domain: String? = null,
+    val publishedAt: String? = null
+) {
+    fun displayHost(): String {
+        val explicit = domain?.trim().orEmpty()
+        if (explicit.isNotEmpty()) return explicit
+        return extractHost(uri) ?: "web"
+    }
+
+    companion object {
+        fun isSafeWebUrl(raw: String?): Boolean {
+            if (raw.isNullOrBlank()) return false
+            val trimmed = raw.trim()
+            return try {
+                val parsed = java.net.URI(trimmed)
+                val scheme = parsed.scheme?.lowercase()
+                (scheme == "https" || scheme == "http") && !parsed.host.isNullOrBlank()
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        fun extractHost(raw: String): String? {
+            return try {
+                java.net.URI(raw.trim()).host?.removePrefix("www.")?.takeIf { it.isNotBlank() }
+            } catch (_: Exception) {
+                null
+            }
+        }
+    }
+}
+
 data class ChatEntry(
     val id: Long,
     val userText: String,
@@ -112,7 +147,11 @@ data class ChatEntry(
     val isError: Boolean = false,
     val firstTokenMs: Long? = null,
     val totalResponseMs: Long? = null,
-    val modelUsed: String? = null
+    val modelUsed: String? = null,
+    val webSources: List<WebSourceLink> = emptyList(),
+    val webSearchQueries: List<String> = emptyList(),
+    val groundedAtLabel: String? = null,
+    val searchEngineLabel: String? = null
 )
 
 enum class ImageAspectOption(val label: String) {

@@ -113,11 +113,11 @@ class GemeSkillsEngine(private val context: Context) {
         SkillDefinition(
             id = "web_search",
             title = "Pesquisa Web",
-            description = "Busca na web o termo solicitado por voz ou texto.",
-            exampleCommand = "Pesquisar sobre arquitetura de IA",
+            description = "Pesquisa em tempo real na internet com fontes, data e links verificáveis.",
+            exampleCommand = "Qual o resultado mais recente da Mega da Virada?",
             category = SkillCategory.GOOGLE,
             code = "",
-            version = "2.0"
+            version = "2.1"
         ),
         SkillDefinition(
             id = "open_maps",
@@ -372,8 +372,9 @@ class GemeSkillsEngine(private val context: Context) {
                 )
             }
 
-            normalized.startsWith("pesquis") || normalized.startsWith("buscar") ||
-                normalized.startsWith("procurar") || normalized.contains("no google") -> {
+            normalized.contains("abrir no navegador") || normalized.contains("abra no navegador") ||
+                normalized.contains("abrir no chrome") || normalized.contains("abrir no google") ||
+                normalized.contains("abra no google") || normalized.contains("abrir pesquisa no google") -> {
                 val query = extractQuery(rawInput)
                 if (query.isNotBlank()) {
                     val webIntent = Intent(Intent.ACTION_WEB_SEARCH).apply {
@@ -389,8 +390,8 @@ class GemeSkillsEngine(private val context: Context) {
                         intent = webIntent,
                         fallbackIntent = browserFallback,
                         skillCode = "SK-WEB",
-                        title = "Busca: ${query.take(22)}",
-                        okDetail = "Pesquisa web aberta para \"$query\".",
+                        title = "Navegador: ${query.take(18)}",
+                        okDetail = "Pesquisa aberta no navegador externo para \"$query\".",
                         failDetail = "Nenhum navegador disponível para pesquisar."
                     )
                 } else null
@@ -513,6 +514,7 @@ class GemeSkillsEngine(private val context: Context) {
 
     private fun extractQuery(rawInput: String): String {
         return rawInput
+            .replace(Regex("(?i)(abrir|abra)\\s+(pesquisa\\s+)?no\\s+(navegador|chrome|google)\\s*(por|sobre)?"), "")
             .replace(Regex("(?i)(pesquisar|pesquise|buscar|busque|procurar|procure)\\s*(no google|por|sobre)?"), "")
             .replace(Regex("(?i)no google"), "")
             .trim()

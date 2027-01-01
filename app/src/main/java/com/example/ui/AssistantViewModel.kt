@@ -75,6 +75,7 @@ data class CoreUiState(
     val rmsDb: Float = 0f,
     val latestExchange: ChatEntry? = null,
     val bannerMessage: String? = null,
+    val searchStatusLabel: String? = null,
     val recognitionAvailable: Boolean = true,
     val currentReaction: HologramReaction = HologramReaction.NEUTRAL,
     val telemetry: DeviceTelemetry = DeviceTelemetry(
@@ -324,8 +325,8 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
             ModuleDiagnostic(
                 id = "research",
                 name = "Pesquisa",
-                role = "Intent web / mapas / assistente",
-                statusLabel = "Sob comando",
+                role = "Google Search Grounding + Ferramentas Web",
+                statusLabel = "Ativa • Automática",
                 isActive = true
             ),
             ModuleDiagnostic(
@@ -1093,6 +1094,7 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
                 },
                 latestExchange = placeholder,
                 bannerMessage = null,
+                searchStatusLabel = null,
                 telemetry = telemetryAfter.copy(
                     batteryPercent = if (telemetryAfter.batteryPercent >= 0) {
                         telemetryAfter.batteryPercent
@@ -1132,6 +1134,11 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
                             state.copy(currentReaction = aiReaction)
                         }
                     },
+                    onSearchActivity = { activityLabel ->
+                        _coreState.update { state ->
+                            state.copy(searchStatusLabel = activityLabel)
+                        }
+                    },
                     onPartialText = { partial ->
                         _coreState.update { state ->
                             val current = state.latestExchange ?: placeholder
@@ -1152,6 +1159,7 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
                     _coreState.update { state ->
                         state.copy(
                             status = AssistantStatus.ERROR,
+                            searchStatusLabel = null,
                             latestExchange = placeholder.copy(
                                 aiText = "O núcleo retornou uma resposta vazia. Tente novamente.",
                                 isStreaming = false,
@@ -1187,18 +1195,26 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
 
                 val canSpeak = settings.autoSpeak && voiceController.ttsUnavailableMessage.value == null
                 val chosenReaction = replyResult.reaction ?: detectHologramReaction(cleaned, reply)
+                val effectiveSkillLabel = skillResult?.title
+                    ?: replyResult.searchEngineLabel?.takeIf { replyResult.webSources.isNotEmpty() }
                 _coreState.update { state ->
                     state.copy(
                         status = if (canSpeak) AssistantStatus.SPEAKING else AssistantStatus.IDLE,
+                        searchStatusLabel = null,
                         currentReaction = chosenReaction,
                         latestExchange = placeholder.copy(
                             id = savedId,
                             aiText = reply,
+                            skillLabel = effectiveSkillLabel,
                             isStreaming = false,
                             isError = false,
                             firstTokenMs = replyResult.firstTokenMs,
                             totalResponseMs = replyResult.totalMs,
-                            modelUsed = replyResult.modelUsed
+                            modelUsed = replyResult.modelUsed,
+                            webSources = replyResult.webSources,
+                            webSearchQueries = replyResult.webSearchQueries,
+                            groundedAtLabel = replyResult.groundedAtLabel,
+                            searchEngineLabel = replyResult.searchEngineLabel
                         )
                     )
                 }
@@ -1233,6 +1249,7 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
                 _coreState.update { state ->
                     state.copy(
                         status = AssistantStatus.ERROR,
+                        searchStatusLabel = null,
                         latestExchange = placeholder.copy(
                             aiText = "Tempo esgotado ao contatar o núcleo Gemini. Verifique a conexão e tente novamente.",
                             isStreaming = false,
@@ -1256,6 +1273,7 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
                 _coreState.update { state ->
                     state.copy(
                         status = AssistantStatus.ERROR,
+                        searchStatusLabel = null,
                         latestExchange = placeholder.copy(
                             aiText = msg,
                             isStreaming = false,

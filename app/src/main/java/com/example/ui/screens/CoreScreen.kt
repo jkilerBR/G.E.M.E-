@@ -3,6 +3,7 @@ package com.example.ui.screens
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -34,6 +35,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
@@ -42,6 +44,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.PictureInPictureAlt
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.Button
@@ -75,6 +78,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
 import coil.compose.AsyncImage
 import com.example.R
 import com.example.model.AssistantStatus
@@ -82,6 +86,7 @@ import com.example.model.ChatEntry
 import com.example.model.HologramReaction
 import com.example.model.PersonaSettings
 import com.example.model.UiAdjustmentPatch
+import com.example.model.WebSourceLink
 import com.example.ui.CoreUiState
 import com.example.ui.components.GemeHologram
 import com.example.ui.theme.AmberWarning
@@ -418,13 +423,14 @@ fun CoreScreen(
                 Spacer(modifier = Modifier.height(10.dp))
 
                 AnimatedContent(
-                    targetState = uiState.status to uiState.partialTranscript,
+                    targetState = Triple(uiState.status, uiState.partialTranscript, uiState.searchStatusLabel),
                     transitionSpec = { fadeIn() togetherWith fadeOut() },
                     label = "holo_subtitle"
-                ) { (status, partial) ->
+                ) { (status, partial, searchStatus) ->
                     val subtitleText = when {
                         status == AssistantStatus.LISTENING && partial.isNotBlank() -> "“$partial”"
                         status == AssistantStatus.LISTENING -> "Ouvindo…"
+                        status == AssistantStatus.THINKING && !searchStatus.isNullOrBlank() -> searchStatus
                         status == AssistantStatus.THINKING -> "Processando…"
                         status == AssistantStatus.EXECUTING -> "Executando…"
                         status == AssistantStatus.SPEAKING -> "Respondendo…"
@@ -467,6 +473,7 @@ fun CoreScreen(
                     Spacer(modifier = Modifier.height(12.dp))
                     ResponseCard(
                         entry = exchange,
+                        onOpenUrl = { url -> openSafeWebUrl(context, url, onShowMessage) },
                         onReplaySpeech = { onReplaySpeech(exchange.aiText) },
                         onCopy = {
                             copyToClipboard(context, exchange.aiText)
@@ -639,6 +646,7 @@ fun StatusPill(status: AssistantStatus) {
 @Composable
 private fun ResponseCard(
     entry: ChatEntry,
+    onOpenUrl: (String) -> Unit,
     onReplaySpeech: () -> Unit,
     onCopy: () -> Unit,
     onRetry: () -> Unit,
@@ -751,6 +759,19 @@ private fun ResponseCard(
                 )
             }
 
+            if (!entry.isStreaming && !entry.isError &&
+                (entry.webSources.isNotEmpty() || !entry.groundedAtLabel.isNullOrBlank())
+            ) {
+                Spacer(modifier = Modifier.height(12.dp))
+                VerifiedSourcesSection(
+                    sources = entry.webSources,
+                    queries = entry.webSearchQueries,
+                    engineLabel = entry.searchEngineLabel,
+                    groundedAtLabel = entry.groundedAtLabel,
+                    onOpenUrl = onOpenUrl
+                )
+            }
+
             if (!entry.isStreaming && entry.aiText.isNotBlank()) {
                 Spacer(modifier = Modifier.height(6.dp))
                 Row(
@@ -804,6 +825,122 @@ private fun ResponseCard(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun VerifiedSourcesSection(
+    sources: List<WebSourceLink>,
+    queries: List<String>,
+    engineLabel: String?,
+    groundedAtLabel: String?,
+    onOpenUrl: (String) -> Unit
+) {
+    Surface(
+        color = DeepSpaceLowest.copy(alpha = 0.72f),
+        shape = RoundedCornerShape(14.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(14.dp))
+            .testTag("web_sources_section")
+    ) {
+        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Public,
+                    contentDescription = null,
+                    tint = HoloCyan,
+                    modifier = Modifier.size(15.dp)
+                )
+                Text(
+                    text = buildString {
+                        append(engineLabel ?: stringResource(R.string.web_sources_title))
+                        if (!groundedAtLabel.isNullOrBlank()) {
+                            append(" • ")
+                            append(groundedAtLabel)
+                        }
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = HoloCyanSoft,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            if (queries.isNotEmpty()) {
+                Text(
+                    text = stringResource(R.string.web_sources_queries_prefix, queries.joinToString(" · ")),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            sources.take(5).forEachIndexed { index, source ->
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(DeepSpaceSurfaceHigh.copy(alpha = 0.65f))
+                        .clickable { onOpenUrl(source.uri) }
+                        .padding(horizontal = 10.dp)
+                        .testTag("web_source_item_$index")
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = source.title,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = buildString {
+                                append(source.displayHost())
+                                if (!source.publishedAt.isNullOrBlank()) {
+                                    append(" • ")
+                                    append(source.publishedAt)
+                                }
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                        contentDescription = stringResource(R.string.cd_open_source_link),
+                        tint = HoloCyanSoft,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun openSafeWebUrl(context: Context, rawUrl: String, onError: (String) -> Unit) {
+    if (!WebSourceLink.isSafeWebUrl(rawUrl)) {
+        onError(context.getString(R.string.web_source_invalid_url))
+        return
+    }
+    runCatching {
+        val intent = Intent(Intent.ACTION_VIEW, rawUrl.trim().toUri()).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(intent)
+    }.onFailure {
+        onError(context.getString(R.string.web_source_open_error))
     }
 }
 
