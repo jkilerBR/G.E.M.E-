@@ -48,6 +48,8 @@ class VoiceController(
     private var ttsInitialized: Boolean = false
     @Volatile
     private var pendingSpeech: Triple<String, Float, Float>? = null
+    @Volatile
+    private var lastSpokenText: String = ""
 
     private val _isListening = MutableStateFlow(false)
     val isListening: StateFlow<Boolean> = _isListening.asStateFlow()
@@ -84,7 +86,12 @@ class VoiceController(
                 when (mode) {
                     SpeechSessionMode.COMMAND -> {
                         val first = hypotheses.firstOrNull().orEmpty()
-                        if (first.isNotEmpty()) _partialText.value = first
+                        if (first.isNotEmpty()) {
+                            if (_isSpeaking.value && isLikelyBargeIn(first)) {
+                                interruptResponse()
+                            }
+                            _partialText.value = first
+                        }
                     }
                     SpeechSessionMode.WAKE_WORD -> {
                         activeListeningEngine.onPartialWakeHypotheses(hypotheses)
@@ -510,6 +517,7 @@ class VoiceController(
             textToSpeech?.setPitch(pitch.coerceIn(0.55f, 1.35f))
             textToSpeech?.setSpeechRate(rate.coerceIn(0.65f, 1.45f))
             val utteranceId = UUID.randomUUID().toString()
+            lastSpokenText = cleanText
             _isSpeaking.value = true
             activeListeningEngine.onResponseStarted()
             val speakResult = textToSpeech?.speak(cleanText, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
@@ -530,6 +538,13 @@ class VoiceController(
         runCatching { textToSpeech?.stop() }
         _isSpeaking.value = false
     }
+
+    fun isLikelyBargeIn(transcript: String): Boolean =
+        VoiceBargeInMonitor.isLikelyUserBargeIn(
+            transcript = transcript,
+            lastSpokenAssistantText = lastSpokenText,
+            sensitivity = currentSettings.sensitivity
+        )
 
     fun interruptResponse() {
         activeListeningEngine.onInterruptResponse()

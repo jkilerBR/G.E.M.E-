@@ -190,7 +190,7 @@ fun EvolutionScreen(
                 ) {
                     Column {
                         Text(
-                            text = "DSS • SIA • ASSISTENTE 2.0",
+                            text = "DSS • SIA • ASSISTENTE 4.2",
                             style = MaterialTheme.typography.labelSmall,
                             color = HoloCyan
                         )

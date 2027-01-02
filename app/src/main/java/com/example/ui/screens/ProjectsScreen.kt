@@ -69,6 +69,11 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.agent.DebugReport
+import com.example.agent.ManagedCodePatch
+import com.example.agent.ManagedPatchStatus
+import com.example.agent.ProjectIndexSummary
+import com.example.agent.ProjectSearchHit
 import com.example.cognitive.AiDevelopmentEngine
 import com.example.model.AssistantProjectItem
 import com.example.model.CodeAnalysisResult
@@ -115,9 +120,19 @@ fun ProjectsScreen(
     onReadProjectFile: (projectId: Long, fileName: String, onLoaded: (String?) -> Unit) -> Unit,
     onDeleteProjectFile: (projectId: Long, fileName: String) -> Unit,
     onAnalyzeCode: (code: String, fileName: String?, language: String?) -> Unit,
+    projectIndex: ProjectIndexSummary? = null,
+    projectSearchHits: List<ProjectSearchHit> = emptyList(),
+    lastDebugReport: DebugReport? = null,
+    managedPatches: List<ManagedCodePatch> = emptyList(),
+    onIndexProject: (Long) -> Unit = {},
+    onSearchInProject: (Long, String) -> Unit = { _, _ -> },
+    onRunAutonomousDebug: (Long) -> Unit = {},
+    onApplyPatch: (String) -> Unit = {},
+    onRollbackPatch: (String) -> Unit = {},
     onShowMessage: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    var searchQuery by rememberSaveable { mutableStateOf("") }
     var activeTab by rememberSaveable { mutableStateOf(ProjectsTab.PROJECTS) }
     var showCreateDialog by remember { mutableStateOf(false) }
     var pendingDeleteProject by remember { mutableStateOf<AssistantProjectItem?>(null) }
@@ -633,6 +648,136 @@ fun ProjectsScreen(
                         if (lastCodeAnalysis != null) {
                             item {
                                 CodeAnalysisCard(result = lastCodeAnalysis)
+                            }
+                        }
+
+                        // v4.2 Integrated Coding Agent Controls (ProjectContextIndexer, AutonomousDebuggingEngine, CodePatchManager)
+                        item {
+                            Surface(
+                                color = DeepSpaceSurface.copy(alpha = 0.94f),
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .border(1.dp, HoloBorder, RoundedCornerShape(14.dp))
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        text = "Indexação, Busca & Depuração (v4.2)",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = HoloCyan
+                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        OutlinedTextField(
+                                            value = searchQuery,
+                                            onValueChange = { searchQuery = it },
+                                            label = { Text("Buscar no projeto") },
+                                            singleLine = true,
+                                            modifier = Modifier.weight(1f).testTag("aide_search_input")
+                                        )
+                                        Button(
+                                            onClick = {
+                                                selectedProject?.let { onSearchInProject(it.id, searchQuery) }
+                                                    ?: onShowMessage("Selecione um projeto primeiro.")
+                                            },
+                                            enabled = selectedProject != null && searchQuery.isNotBlank(),
+                                            modifier = Modifier.height(48.dp).align(Alignment.CenterVertically).testTag("aide_search_button")
+                                        ) { Text("Buscar") }
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        OutlinedButton(
+                                            onClick = {
+                                                selectedProject?.let { onIndexProject(it.id) }
+                                                    ?: onShowMessage("Selecione um projeto primeiro.")
+                                            },
+                                            enabled = selectedProject != null,
+                                            modifier = Modifier.weight(1f).height(48.dp).testTag("aide_index_button")
+                                        ) { Text("Indexar", maxLines = 1) }
+                                        Button(
+                                            onClick = {
+                                                selectedProject?.let { onRunAutonomousDebug(it.id) }
+                                                    ?: onShowMessage("Selecione um projeto primeiro.")
+                                            },
+                                            enabled = selectedProject != null,
+                                            colors = ButtonDefaults.buttonColors(containerColor = ElectricBlue, contentColor = Color.White),
+                                            modifier = Modifier.weight(1f).height(48.dp).testTag("aide_debug_button")
+                                        ) { Text("Depurar", maxLines = 1) }
+                                    }
+                                    projectIndex?.takeIf { selectedProject?.id == it.projectId }?.let { idx ->
+                                        Text(
+                                            text = "${idx.files.size} arquivo(s) • ${idx.totalLines} linhas • ${idx.languageCounts.entries.joinToString { "${it.key}: ${it.value}" }}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = TextSecondary
+                                        )
+                                    }
+                                    if (projectSearchHits.isNotEmpty()) {
+                                        Text(
+                                            text = "${projectSearchHits.size} ocorrência(s):",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = EmeraldOnline
+                                        )
+                                        projectSearchHits.take(6).forEach { hit ->
+                                            Text(
+                                                text = "${hit.fileName}:${hit.lineNumber} — ${hit.lineSnippet}",
+                                                style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                    lastDebugReport?.takeIf { selectedProject?.id == it.projectId }?.let { dbg ->
+                                        Text(
+                                            text = dbg.summary,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = if (dbg.rootCauses.isEmpty()) EmeraldOnline else AmberWarning
+                                        )
+                                    }
+                                    managedPatches.filter { selectedProject == null || it.projectId == selectedProject.id }.take(3).forEach { patch ->
+                                        Surface(
+                                            color = DeepSpaceLowest,
+                                            shape = RoundedCornerShape(10.dp),
+                                            modifier = Modifier.fillMaxWidth().border(1.dp, HoloBorderSubtle, RoundedCornerShape(10.dp))
+                                        ) {
+                                            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                Text(
+                                                    text = "${patch.status.label} • ${patch.description}",
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    color = MaterialTheme.colorScheme.onSurface
+                                                )
+                                                Text(
+                                                    text = patch.unifiedDiff.take(280),
+                                                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                                                    color = TextMuted,
+                                                    maxLines = 5,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                    if (patch.status == ManagedPatchStatus.PROPOSED || patch.status == ManagedPatchStatus.APPROVED) {
+                                                        Button(
+                                                            onClick = { onApplyPatch(patch.id) },
+                                                            modifier = Modifier.height(48.dp).testTag("apply_patch_${patch.id}")
+                                                        ) { Text("Aprovar e Aplicar", maxLines = 1) }
+                                                    }
+                                                    if (patch.status == ManagedPatchStatus.APPLIED) {
+                                                        OutlinedButton(
+                                                            onClick = { onRollbackPatch(patch.id) },
+                                                            modifier = Modifier.height(48.dp).testTag("rollback_patch_${patch.id}")
+                                                        ) { Text("Reverter", maxLines = 1) }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }

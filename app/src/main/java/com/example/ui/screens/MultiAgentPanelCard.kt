@@ -34,6 +34,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.example.agent.MultiAgentAutonomyMode
 import com.example.agent.MultiAgentRunState
+import com.example.agent.PersistentTaskState
+import com.example.agent.PersistentTaskStatus
 import com.example.ui.theme.DeepSpaceSurface
 import com.example.ui.theme.DeepSpaceSurfaceHigh
 import com.example.ui.theme.ElectricBlue
@@ -46,9 +48,12 @@ import com.example.ui.theme.TextMuted
 @Composable
 fun MultiAgentPanelCard(
     state: MultiAgentRunState,
+    persistentTasks: List<PersistentTaskState> = emptyList(),
     onSelectMode: (MultiAgentAutonomyMode) -> Unit,
     onRunOrchestration: () -> Unit,
-    onCancel: () -> Unit
+    onCancel: () -> Unit,
+    onResumeTask: (Long) -> Unit = {},
+    onCancelTask: (Long) -> Unit = {}
 ) {
     Surface(
         color = DeepSpaceSurface.copy(alpha = 0.94f),
@@ -72,7 +77,7 @@ fun MultiAgentPanelCard(
                 ) {
                     Icon(Icons.Rounded.Hub, contentDescription = null, tint = HoloCyan, modifier = Modifier.size(20.dp))
                     Text(
-                        text = "Agentes Especializados (v4.0)",
+                        text = "Agentes Especializados (v4.2)",
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurface
                     )
@@ -165,6 +170,82 @@ fun MultiAgentPanelCard(
                     }
                     if (!agent.lastError.isNullOrBlank()) {
                         Text("Erro: ${agent.lastError}", style = MaterialTheme.typography.labelSmall, color = ErrorCoral)
+                    }
+                }
+            }
+
+            state.lastEvaluation?.let { eval ->
+                val evalColor = if (eval.passed) EmeraldOnline else com.example.ui.theme.AmberWarning
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(evalColor.copy(alpha = 0.10f))
+                        .border(1.dp, evalColor.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+                        .padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = if (eval.passed) "Autoavaliação: Aprovada" else "Autoavaliação: Pendente/Incompleta",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = evalColor
+                    )
+                    Text(
+                        text = eval.confidenceNote,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            if (persistentTasks.isNotEmpty()) {
+                Text(
+                    text = "Tarefas persistidas (${persistentTasks.size})",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = HoloCyan
+                )
+                persistentTasks.take(4).forEach { task ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(DeepSpaceSurfaceHigh)
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = task.objective,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1
+                            )
+                            Text(
+                                text = "${task.status.label} • ${task.currentStepIndex}/${task.planSteps.size}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = TextMuted
+                            )
+                        }
+                        if (task.status == PersistentTaskStatus.PAUSED || task.status == PersistentTaskStatus.FAILED) {
+                            OutlinedButton(
+                                onClick = { onResumeTask(task.taskId) },
+                                shape = RoundedCornerShape(8.dp),
+                                modifier = Modifier.height(48.dp).testTag("resume_task_${task.taskId}")
+                            ) {
+                                Text("Retomar", maxLines = 1)
+                            }
+                        }
+                        if (task.status == PersistentTaskStatus.RUNNING || task.status == PersistentTaskStatus.PAUSED) {
+                            Spacer(Modifier.width(4.dp))
+                            OutlinedButton(
+                                onClick = { onCancelTask(task.taskId) },
+                                shape = RoundedCornerShape(8.dp),
+                                modifier = Modifier.height(48.dp).testTag("cancel_task_${task.taskId}")
+                            ) {
+                                Text("Cancelar", maxLines = 1, color = ErrorCoral)
+                            }
+                        }
                     }
                 }
             }

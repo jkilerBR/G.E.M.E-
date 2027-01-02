@@ -14,21 +14,27 @@ import com.example.agent.AgenticReasoningEngine
 import com.example.agent.AutonomousDebuggingEngine
 import com.example.agent.CodePatchManager
 import com.example.agent.CodingAgentEngine
+import com.example.agent.DebugReport
 import com.example.agent.FunctionCallingEngine
 import com.example.agent.ImprovementProposal
 import com.example.agent.LocalRagEngine
+import com.example.agent.ManagedCodePatch
 import com.example.agent.McpConnectorRegistry
 import com.example.agent.MultiAgentAutonomyMode
 import com.example.agent.MultiAgentOrchestrationEngine
 import com.example.agent.MultiAgentRunState
 import com.example.agent.OperationalTrace
 import com.example.agent.PersistentTaskManager
+import com.example.agent.PersistentTaskState
 import com.example.agent.PipelineStage
 import com.example.agent.ProjectContextIndexer
+import com.example.agent.ProjectIndexSummary
+import com.example.agent.ProjectSearchHit
 import com.example.agent.SelfEvaluationEngine
 import com.example.agent.SelfImprovementEngine
 import com.example.agent.WebResearchEngine
 import com.example.cognitive.ExperienceMemoryEngine
+import com.example.cognitive.ExperienceRecord
 import com.example.localai.HybridModelRouter
 import com.example.localai.HybridRouterState
 import com.example.localai.LocalEngineStatus
@@ -194,7 +200,6 @@ data class ImageStudioState(
 class AssistantViewModel(application: Application) : AndroidViewModel(application) {
 
     private val networkUsageTracker = NetworkUsageTracker(application)
-    private val aiRepository = DarkAiRepository(networkTracker = networkUsageTracker)
     private val freeImageRepository = FreeImageRepository(networkTracker = networkUsageTracker)
     private val skillsEngine = GemeSkillsEngine(application)
     private val db = AppDatabase.getInstance(application)
@@ -221,7 +226,7 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
     private val taskEngine = AutonomousTaskEngine(db)
     private val backupManager = MemoryBackupManager(db)
 
-    // ASSISTENTE AI 3.0 Agentic Engines (reusing shared core services — zero duplicate models)
+    // ASSISTENTE AI 3.0–4.2 Agentic Engines (reusing shared core services — zero duplicate models)
     private val liveWebSearchClient = LiveWebSearchClient(networkUsageTracker)
     private val codingAgent = CodingAgentEngine(developmentEngine)
     private val ragEngine = LocalRagEngine(db)
@@ -235,6 +240,11 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
         webResearch = webResearchEngine,
         skillsEngine = skillsEngine,
         offlineEngine = offlineEngine
+    )
+    private val aiRepository = DarkAiRepository(
+        networkTracker = networkUsageTracker,
+        webSearchClient = liveWebSearchClient,
+        functionCallingEngine = functionCallingEngine
     )
     private val reasoningEngine = AgenticReasoningEngine(functionCallingEngine)
     private val selfImprovementEngine = SelfImprovementEngine(db, codingAgent)
@@ -250,19 +260,38 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
     val localEngineLastError: StateFlow<String?> = localLlmEngine.lastError
     val modelDownloadProgress: StateFlow<ModelDownloadProgress> = localModelManager.downloadProgress
 
-    // ASSISTENTE AI 3.3 / 3.4 / 3.5 / 4.0 Engines
+    // ASSISTENTE AI 3.3 / 3.4 / 3.5 / 4.0 / 4.1 / 4.2 Consolidated Engines
     val voiceConversationEngine = NaturalVoiceConversationEngine()
     val codePatchManager = CodePatchManager(codingAgent)
     val debuggingEngine = AutonomousDebuggingEngine(codingAgent, codePatchManager)
     val projectIndexer = ProjectContextIndexer(codingAgent)
     val experienceMemoryEngine = ExperienceMemoryEngine(db)
-    val multiAgentEngine = MultiAgentOrchestrationEngine(reasoningEngine, functionCallingEngine)
-    val multiAgentState: StateFlow<MultiAgentRunState> = multiAgentEngine.state
-
-    // ASSISTENTE AI 4.1 Autonomous Extensions (reuse existing Room DB & engines)
     val persistentTaskManager = PersistentTaskManager(db)
     val selfEvaluationEngine = SelfEvaluationEngine()
     val mcpConnectorRegistry = McpConnectorRegistry()
+    val multiAgentEngine = MultiAgentOrchestrationEngine(
+        reasoningEngine = reasoningEngine,
+        functionCalling = functionCallingEngine,
+        persistentTaskManager = persistentTaskManager,
+        selfEvaluator = selfEvaluationEngine,
+        defaultCorrectionPlanner = MultiAgentOrchestrationEngine.buildSafeCorrectionPlanner(1L)
+    )
+    val multiAgentState: StateFlow<MultiAgentRunState> = multiAgentEngine.state
+
+    private val _persistentTasks = MutableStateFlow<List<PersistentTaskState>>(emptyList())
+    val persistentTasks: StateFlow<List<PersistentTaskState>> = _persistentTasks.asStateFlow()
+
+    private val _projectIndexSummary = MutableStateFlow<ProjectIndexSummary?>(null)
+    val projectIndexSummary: StateFlow<ProjectIndexSummary?> = _projectIndexSummary.asStateFlow()
+
+    private val _projectSearchHits = MutableStateFlow<List<ProjectSearchHit>>(emptyList())
+    val projectSearchHits: StateFlow<List<ProjectSearchHit>> = _projectSearchHits.asStateFlow()
+
+    private val _lastDebugReport = MutableStateFlow<DebugReport?>(null)
+    val lastDebugReport: StateFlow<DebugReport?> = _lastDebugReport.asStateFlow()
+
+    private val _managedPatches = MutableStateFlow<List<ManagedCodePatch>>(emptyList())
+    val managedPatches: StateFlow<List<ManagedCodePatch>> = _managedPatches.asStateFlow()
 
     private val _hybridRouterState = MutableStateFlow(HybridRouterState.ONLINE_REMOTE)
     val hybridRouterState: StateFlow<HybridRouterState> = _hybridRouterState.asStateFlow()
@@ -602,6 +631,8 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
                 )
             }
             refreshStorageStats()
+            _improvementProposals.value = runCatching { selfImprovementEngine.loadPersistedProposals() }.getOrDefault(emptyList())
+            _persistentTasks.value = runCatching { persistentTaskManager.listTasks() }.getOrDefault(emptyList())
         }
         viewModelScope.launch {
             combine(
@@ -1339,7 +1370,7 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
             _operationalTrace.value = OperationalTrace(
                 stage = PipelineStage.PLANNING,
                 intentLabel = "Plano multiagente",
-                modelLabel = "Agente Local 3.0",
+                modelLabel = "Agente Local 4.2",
                 isOffline = !profile.allowAutoWebSearch,
                 timestampMs = System.currentTimeMillis()
             )
@@ -1348,21 +1379,40 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
                 defaultProjectId = defaultProjectId,
                 allowWebSearch = profile.allowAutoWebSearch
             )
+            val task = runCatching {
+                persistentTaskManager.createTask(
+                    objective = objective,
+                    planSteps = steps.map { it.description },
+                    authorizationGranted = true
+                )
+            }.getOrNull()
             val report = reasoningEngine.executePlan(
                 objective = objective,
                 plannedSteps = steps,
                 allowWebSearch = profile.allowAutoWebSearch,
-                allowSensitiveWrites = false
+                allowSensitiveWrites = false,
+                correctionPlanner = MultiAgentOrchestrationEngine.buildSafeCorrectionPlanner(defaultProjectId)
             )
+            val evaluation = selfEvaluationEngine.evaluate(report)
+            if (task != null) {
+                if (report.finalPhase == com.example.agent.AgentPhase.FAILED) {
+                    persistentTaskManager.failTask(task.taskId, evaluation.summary)
+                } else if (report.finalPhase == com.example.agent.AgentPhase.BLOCKED_PERMISSION) {
+                    persistentTaskManager.pauseTask(task.taskId, "Aguardando autorização explícita")
+                } else {
+                    persistentTaskManager.completeTask(task.taskId, evaluation.summary)
+                }
+            }
+            refreshPersistentTasks()
             _agentLastReport.value = report
             _operationalTrace.value = OperationalTrace(
                 stage = if (report.finalPhase == com.example.agent.AgentPhase.FAILED) PipelineStage.ERROR else PipelineStage.RESPONSE,
                 intentLabel = "Plano multiagente",
-                modelLabel = "Agente Local 3.0",
+                modelLabel = "Agente Local 4.2",
                 isOffline = !profile.allowAutoWebSearch,
                 activeTool = report.steps.lastOrNull()?.toolName,
                 memoryCitations = report.citations,
-                resultSummary = report.summary,
+                resultSummary = evaluation.summary,
                 timestampMs = System.currentTimeMillis()
             )
         }
@@ -1375,27 +1425,126 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
             _improvementProposals.value = selfImprovementEngine.listProposals()
             onFeedback(
                 if (found.isEmpty()) "Nenhuma correção pendente encontrada no sandbox."
-                else "${found.size} proposta(s) de patch gerada(s) e verificada(s)."
+                else "${found.size} proposta(s) de patch gerada(s) e salva(s) no banco local."
             )
         }
     }
 
     fun applyImprovementProposal(proposalId: String, onFeedback: (String) -> Unit = {}) {
-        val res = selfImprovementEngine.applyProposal(proposalId, userApproved = true)
-        _improvementProposals.value = selfImprovementEngine.listProposals()
-        res.fold(
-            onSuccess = { onFeedback("Patch aplicado em '${it.targetFileName}' com backup para reversão.") },
-            onFailure = { onFeedback(it.localizedMessage ?: "Falha ao aplicar patch.") }
-        )
+        viewModelScope.launch {
+            val res = selfImprovementEngine.applyProposalPersistent(proposalId, userApproved = true)
+            _improvementProposals.value = selfImprovementEngine.listProposals()
+            res.fold(
+                onSuccess = { onFeedback("Patch aplicado em '${it.targetFileName}' com backup para reversão.") },
+                onFailure = { onFeedback(it.localizedMessage ?: "Falha ao aplicar patch.") }
+            )
+        }
     }
 
     fun rollbackImprovementProposal(proposalId: String, onFeedback: (String) -> Unit = {}) {
-        val res = selfImprovementEngine.rollbackProposal(proposalId)
-        _improvementProposals.value = selfImprovementEngine.listProposals()
-        res.fold(
-            onSuccess = { onFeedback("Alteração revertida em '${it.targetFileName}'.") },
-            onFailure = { onFeedback(it.localizedMessage ?: "Falha ao reverter patch.") }
-        )
+        viewModelScope.launch {
+            val res = selfImprovementEngine.rollbackProposalPersistent(proposalId)
+            _improvementProposals.value = selfImprovementEngine.listProposals()
+            res.fold(
+                onSuccess = { onFeedback("Alteração revertida em '${it.targetFileName}'.") },
+                onFailure = { onFeedback(it.localizedMessage ?: "Falha ao reverter patch.") }
+            )
+        }
+    }
+
+    // ---- v4.2 Coding Agent UI Integration (Indexer, Search, Autonomous Debug, CodePatchManager) ----
+
+    fun indexSelectedProject(projectId: Long, onFeedback: (String) -> Unit = {}) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val summary = projectIndexer.indexProject(projectId)
+            _projectIndexSummary.value = summary
+            val msg = "Projeto indexado: ${summary.files.size} arquivo(s), ${summary.totalLines} linha(s)."
+            _projectFeedback.value = msg
+            withContext(Dispatchers.Main) { onFeedback(msg) }
+        }
+    }
+
+    fun searchInSelectedProject(projectId: Long, query: String, onFeedback: (String) -> Unit = {}) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val hits = projectIndexer.searchInProject(projectId, query)
+            _projectSearchHits.value = hits
+            val msg = "${hits.size} ocorrência(s) encontrada(s) para \"$query\"."
+            _projectFeedback.value = msg
+            withContext(Dispatchers.Main) { onFeedback(msg) }
+        }
+    }
+
+    fun runAutonomousDebug(projectId: Long, onFeedback: (String) -> Unit = {}) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val report = debuggingEngine.diagnoseAndPropose(
+                projectId = projectId,
+                userAuthorizedApply = false
+            )
+            _lastDebugReport.value = report
+            _managedPatches.value = codePatchManager.listPatches()
+            _projectFeedback.value = report.summary
+            withContext(Dispatchers.Main) { onFeedback(report.summary) }
+        }
+    }
+
+    fun approveAndApplyPatch(patchId: String, onFeedback: (String) -> Unit = {}) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val approved = codePatchManager.approvePatch(patchId)
+            val result = approved.mapCatching { codePatchManager.applyPatch(patchId).getOrThrow() }
+            _managedPatches.value = codePatchManager.listPatches()
+            val msg = result.fold(
+                onSuccess = { "Patch aplicado (${it.affectedFiles.joinToString()}): ${it.testSummary}" },
+                onFailure = { it.localizedMessage ?: "Falha ao aplicar patch." }
+            )
+            _projectFeedback.value = msg
+            withContext(Dispatchers.Main) { onFeedback(msg) }
+        }
+    }
+
+    fun rollbackManagedPatch(patchId: String, onFeedback: (String) -> Unit = {}) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val result = codePatchManager.rollbackPatch(patchId)
+            _managedPatches.value = codePatchManager.listPatches()
+            val msg = result.fold(
+                onSuccess = { "Patch revertido com segurança (${it.affectedFiles.joinToString()})." },
+                onFailure = { it.localizedMessage ?: "Falha ao reverter patch." }
+            )
+            _projectFeedback.value = msg
+            withContext(Dispatchers.Main) { onFeedback(msg) }
+        }
+    }
+
+    fun refreshPersistentTasks() {
+        viewModelScope.launch {
+            _persistentTasks.value = runCatching { persistentTaskManager.listTasks() }.getOrDefault(emptyList())
+        }
+    }
+
+    fun resumePersistentTask(taskId: Long, onFeedback: (String) -> Unit = {}) {
+        viewModelScope.launch {
+            val task = persistentTaskManager.getTask(taskId) ?: return@launch
+            val defaultProjectId = runCatching { db.assistantProjectDao().getAllOnce().firstOrNull()?.id }.getOrNull() ?: 1L
+            val isOnline = connectivitySnapshot.value.status == ConnectivityStatus.ONLINE
+            val profile = personaPreferences.personalityProfileFlow.first()
+            val report = multiAgentEngine.orchestrate(
+                objective = task.objective,
+                projectId = defaultProjectId,
+                isOnline = isOnline,
+                allowWebSearch = profile.allowAutoWebSearch,
+                resumeFromTaskId = taskId
+            )
+            _agentLastReport.value = report
+            refreshPersistentTasks()
+            onFeedback(report.summary)
+        }
+    }
+
+    fun cancelPersistentTask(taskId: Long, onFeedback: (String) -> Unit = {}) {
+        viewModelScope.launch {
+            persistentTaskManager.cancelTask(taskId)
+            refreshPersistentTasks()
+            onFeedback("Tarefa #$taskId cancelada.")
+        }
     }
 
     fun buildFallbackRecognizerIntent(): Intent = voiceController.buildFallbackRecognizerIntent()
@@ -1611,6 +1760,17 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
                 .getOrNull()
             val ragPacket = runCatching { ragEngine.retrieveContext(cleaned, maxDocuments = 5, maxBudgetChars = 2_000) }
                 .getOrNull()
+            val activeProjectName = activeMemory?.activeProjects?.firstOrNull()?.name
+            val relevantExperiences = runCatching {
+                experienceMemoryEngine.findRelevantExperiences(cleaned, projectScope = activeProjectName, maxResults = 3)
+            }.getOrDefault(emptyList())
+            val experienceAddendum = if (relevantExperiences.isNotEmpty()) {
+                "\n\n[Experiências Anteriores Relevantes]\n" +
+                    relevantExperiences.joinToString("\n") { "- ${it.title}: ${it.content.take(180)}" }
+            } else {
+                ""
+            }
+            val contextualizedInput = voiceConversationEngine.buildContextualizedPrompt(cleaned) + experienceAddendum
             val selectedModel = runCatching {
                 localModelDao.getAllOnce().firstOrNull { it.isSelected && it.isAvailable }?.toDomain()
             }.getOrNull()
@@ -1673,9 +1833,24 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
                     "Resposta exibida, mas houve falha ao salvar no banco local (${err.localizedMessage ?: "erro de persistência"})."
                 }
 
-                // Layer 2 CALE consolidation + gradual APE adaptation
+                // Layer 2 CALE consolidation + experience memory + voice conversation turn + gradual APE adaptation
+                voiceConversationEngine.recordTurn(cleaned, replyText)
                 if (savedId > 0L) {
                     runCatching { cognitiveMemory.consolidateFromUserTurn(cleaned, savedId, recordTimestamp) }
+                    if (skillResult != null || !activeProjectName.isNullOrBlank()) {
+                        runCatching {
+                            experienceMemoryEngine.recordExperience(
+                                ExperienceRecord(
+                                    problem = cleaned.take(180),
+                                    strategy = skillResult?.title ?: "Consulta contextual online/offline",
+                                    toolsUsed = listOfNotNull(skillResult?.title, modelUsed),
+                                    outcome = if (skillResult?.succeeded != false) "Concluído" else "Falhou",
+                                    lessonsLearned = replyText.take(160),
+                                    projectScope = activeProjectName
+                                )
+                            )
+                        }
+                    }
                 }
                 runCatching {
                     val evolved = AdaptivePersonalityEngine.adaptFromUserInteraction(profile, cleaned, recordTimestamp)
@@ -1779,8 +1954,11 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
                     if (ragPacket != null && ragPacket.formattedContext.isNotBlank()) {
                         append("\n\n").append(ragPacket.formattedContext)
                     }
-                    if (!skillResult?.detail.isNullOrBlank()) {
-                        append("\n\nResultado da ferramenta local: ").append(skillResult?.detail)
+                    if (experienceAddendum.isNotBlank()) {
+                        append(experienceAddendum)
+                    }
+                    if (skillResult != null && skillResult.detail.isNotBlank()) {
+                        append("\n\nResultado da ferramenta local: ").append(skillResult.detail)
                     }
                 }.trim()
                 val localPrompt = voiceConversationEngine.buildContextualizedPrompt(cleaned)
@@ -1805,7 +1983,6 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
                 )
                 when (streamResult) {
                     is LocalStreamResult.Success -> {
-                        voiceConversationEngine.recordTurn(cleaned, streamResult.fullText)
                         persistAndAdapt(
                             replyText = streamResult.fullText,
                             effectiveConn = ConnectivityStatus.OFFLINE,
@@ -1884,7 +2061,7 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
 
             try {
                 val replyResult = aiRepository.streamReply(
-                    userMessage = cleaned,
+                    userMessage = contextualizedInput,
                     conversationHistory = conversationHistory.takeLast(8),
                     settings = settings,
                     telemetry = telemetryAfter,
@@ -2159,6 +2336,7 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
                 allowWebSearch = profile.allowAutoWebSearch
             )
             _agentLastReport.value = report
+            refreshPersistentTasks()
             onFeedback(report.summary)
         }
     }

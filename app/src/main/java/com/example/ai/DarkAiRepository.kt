@@ -1,6 +1,7 @@
 package com.example.ai
 
 import android.util.Log
+import com.example.agent.FunctionCallingEngine
 import com.example.data.NetworkUsageCategory
 import com.example.data.NetworkUsageTracker
 import com.example.model.ActiveMemorySnapshot
@@ -123,7 +124,8 @@ data class SkillProposalDraft(
 
 class DarkAiRepository(
     private val networkTracker: NetworkUsageTracker? = null,
-    private val webSearchClient: LiveWebSearchClient = LiveWebSearchClient(networkTracker)
+    private val webSearchClient: LiveWebSearchClient = LiveWebSearchClient(networkTracker),
+    private val functionCallingEngine: FunctionCallingEngine? = null
 ) {
 
     private val modelCache = ConcurrentHashMap<String, GenerativeModel>()
@@ -133,7 +135,7 @@ class DarkAiRepository(
         settings: PersonaSettings,
         personality: AdaptivePersonalityProfile = AdaptivePersonalityProfile()
     ): String = """
-        Você é o ASSISTENTE (versão 2.0), uma inteligência artificial pessoal híbrida, adaptativa e evolutiva.
+        Você é o ASSISTENTE (versão 4.2), uma inteligência artificial pessoal híbrida, adaptativa e multiagente.
         Responda sempre em português do Brasil (pt-BR).
 
         IDENTIDADE E PERSONALIDADE ADAPTATIVA:
@@ -261,10 +263,17 @@ class DarkAiRepository(
         modelName: String,
         level: ThinkingLevel,
         settings: PersonaSettings,
-        personality: AdaptivePersonalityProfile = AdaptivePersonalityProfile()
+        personality: AdaptivePersonalityProfile = AdaptivePersonalityProfile(),
+        includeAgentTools: Boolean = true
     ): GenerativeModel {
-        val key = "fn|$modelName|${settings.archetype.name}|${settings.sarcasmLevel.name}|${personality.evolutionCount}"
+        val key = "fn|$includeAgentTools|$modelName|${settings.archetype.name}|${settings.sarcasmLevel.name}|${personality.evolutionCount}"
         return toolModelCache.getOrPut(key) {
+            val combined = buildList {
+                addAll(buildLiveWebFunctionDeclarations())
+                if (includeAgentTools && functionCallingEngine != null) {
+                    addAll(functionCallingEngine.buildGeminiFunctionDeclarations())
+                }
+            }
             Firebase.ai.generativeModel(
                 modelName = modelName,
                 generationConfig = generationConfig {
@@ -273,7 +282,7 @@ class DarkAiRepository(
                         thinkingLevel = level
                     }
                 },
-                tools = listOf(Tool.functionDeclarations(buildLiveWebFunctionDeclarations())),
+                tools = listOf(Tool.functionDeclarations(combined)),
                 systemInstruction = content { text(buildSystemInstructionText(settings, personality)) }
             )
         }
@@ -305,7 +314,7 @@ class DarkAiRepository(
             },
             systemInstruction = content {
                 text(
-                    "Você é o módulo Avaliador e Desenvolvedor do ASSISTENTE 2.0. " +
+                    "Você é o módulo Avaliador e Desenvolvedor do ASSISTENTE 4.2. " +
                         "Proponha uma melhoria realista, segura, verificável e reversível em pt-BR para a skill informada. " +
                         "Nunca sugira remover proteções de segurança, ocultar alterações ou solicitar permissões perigosas."
                 )
@@ -417,7 +426,26 @@ class DarkAiRepository(
         onPartialText: (String) -> Unit
     ): AiReplyResult {
         val allowWeb = personalityProfile.allowAutoWebSearch
+        val expectsAgentTools = functionCallingEngine != null && likelyNeedsAgentTools(userMessage)
         val expectsSearch = allowWeb && likelyNeedsLiveWebSearch(userMessage)
+        val enrichedPrompt = buildEnrichedPrompt(userMessage, telemetry, skillResult, memoryContext, uiConfig, activeMemory)
+        val startedNs = System.nanoTime()
+
+        if (expectsAgentTools) {
+            onSearchActivity("Selecionando ferramentas do agente…")
+            return runFunctionCallingWebReply(
+                settings = settings,
+                personalityProfile = personalityProfile,
+                enrichedPrompt = enrichedPrompt,
+                conversationHistory = conversationHistory,
+                startedNs = startedNs,
+                allowWebSearch = allowWeb,
+                onReactionDetected = onReactionDetected,
+                onSearchActivity = onSearchActivity,
+                onPartialText = onPartialText
+            )
+        }
+
         // Only attach Google Search grounding when the query likely needs live web data;
         // skipping server-side search tools on casual chat cuts latency drastically.
         val primaryModel = getOrCreateModel(
@@ -434,13 +462,11 @@ class DarkAiRepository(
             personality = personalityProfile,
             enableWebTools = expectsSearch
         )
-        val enrichedPrompt = buildEnrichedPrompt(userMessage, telemetry, skillResult, memoryContext, uiConfig, activeMemory)
         val primaryTimeout = if (expectsSearch) SEARCH_PRIMARY_TIMEOUT_MS else PRIMARY_TIMEOUT_MS
         val fallbackTimeout = if (expectsSearch) SEARCH_FALLBACK_TIMEOUT_MS else FALLBACK_TIMEOUT_MS
         if (expectsSearch) {
             onSearchActivity("Pesquisando fontes atualizadas…")
         }
-        val startedNs = System.nanoTime()
 
         return try {
             runWithFallback(
@@ -480,6 +506,7 @@ class DarkAiRepository(
                 enrichedPrompt = enrichedPrompt,
                 conversationHistory = conversationHistory,
                 startedNs = startedNs,
+                allowWebSearch = allowWeb,
                 onReactionDetected = onReactionDetected,
                 onSearchActivity = onSearchActivity,
                 onPartialText = onPartialText
@@ -600,12 +627,14 @@ class DarkAiRepository(
         enrichedPrompt: String,
         conversationHistory: List<Content>,
         startedNs: Long,
+        allowWebSearch: Boolean = true,
         onReactionDetected: (HologramReaction) -> Unit,
         onSearchActivity: (String) -> Unit,
         onPartialText: (String) -> Unit
     ): AiReplyResult {
-        val primaryFnModel = getOrCreateFunctionCallingModel(FALLBACK_MODEL, ThinkingLevel.LOW, settings, personalityProfile)
-        val fallbackFnModel = getOrCreateFunctionCallingModel(PRIMARY_MODEL, ThinkingLevel.MINIMAL, settings, personalityProfile)
+        val includeAgent = functionCallingEngine != null
+        val primaryFnModel = getOrCreateFunctionCallingModel(FALLBACK_MODEL, ThinkingLevel.LOW, settings, personalityProfile, includeAgent)
+        val fallbackFnModel = getOrCreateFunctionCallingModel(PRIMARY_MODEL, ThinkingLevel.MINIMAL, settings, personalityProfile, includeAgent)
 
         return runWithFallback(
             primary = primaryFnModel,
@@ -640,13 +669,46 @@ class DarkAiRepository(
                             NetworkUsageTracker.utf8Size(call.args.toString())
                         onSearchActivity(describeToolActivity(call.name))
                         val argsMap = extractStringArgs(call)
-                        val outcome = webSearchClient.executeToolCall(call.name, argsMap)
-                        collectedSources.addAll(outcome.sources)
-                        outcome.queryLabel?.takeIf { it.isNotBlank() }?.let { collectedQueries.add(it) }
-                        if (outcome.sources.isNotEmpty()) {
-                            usedEngines.add(outcome.engineLabel)
+                        val payloadStr = if (functionCallingEngine != null && functionCallingEngine.isRegisteredTool(call.name)) {
+                            val toolResult = functionCallingEngine.execute(
+                                toolName = call.name,
+                                args = argsMap,
+                                allowWebSearch = allowWebSearch,
+                                allowSensitiveWrites = false
+                            )
+                            usedEngines.add("Tool:${call.name}")
+                            val sourcesArr = toolResult.data.optJSONArray("sources")
+                            if (sourcesArr != null) {
+                                for (idx in 0 until sourcesArr.length()) {
+                                    val src = sourcesArr.optJSONObject(idx) ?: continue
+                                    val url = src.optString("url")
+                                    if (url.startsWith("https://")) {
+                                        collectedSources.add(
+                                            WebSourceLink(
+                                                title = src.optString("title").ifBlank { src.optString("domain") },
+                                                uri = url
+                                            )
+                                        )
+                                    }
+                                }
+                            }
+                            JSONObject()
+                                .put("tool", toolResult.toolName)
+                                .put("succeeded", toolResult.succeeded)
+                                .put("requires_authorization", toolResult.requiresAuthorization)
+                                .put("summary", toolResult.summary)
+                                .put("error", toolResult.error ?: JSONObject.NULL)
+                                .put("data", toolResult.data)
+                                .toString()
+                        } else {
+                            val outcome = webSearchClient.executeToolCall(call.name, argsMap)
+                            collectedSources.addAll(outcome.sources)
+                            outcome.queryLabel?.takeIf { it.isNotBlank() }?.let { collectedQueries.add(it) }
+                            if (outcome.sources.isNotEmpty()) {
+                                usedEngines.add(outcome.engineLabel)
+                            }
+                            outcome.jsonPayload.toString()
                         }
-                        val payloadStr = outcome.jsonPayload.toString()
                         sentBytes += NetworkUsageTracker.utf8Size(payloadStr)
                         val kotlinxObj = Json.parseToJsonElement(payloadStr).jsonObject
                         responseParts.add(
@@ -729,7 +791,36 @@ class DarkAiRepository(
         LiveWebSearchClient.TOOL_WEATHER -> "Consultando previsão do tempo…"
         LiveWebSearchClient.TOOL_CURRENCY -> "Consultando cotações em tempo real…"
         LiveWebSearchClient.TOOL_LOTTERY -> "Consultando resultado oficial da Caixa…"
+        FunctionCallingEngine.TOOL_READ_FILE -> "Lendo arquivo no sandbox…"
+        FunctionCallingEngine.TOOL_WRITE_FILE -> "Gravando arquivo no sandbox…"
+        FunctionCallingEngine.TOOL_EDIT_FILE -> "Editando arquivo com diff…"
+        FunctionCallingEngine.TOOL_LIST_FILES -> "Listando arquivos do projeto…"
+        FunctionCallingEngine.TOOL_SEARCH_FILES -> "Buscando no código do projeto…"
+        FunctionCallingEngine.TOOL_SEARCH_MEMORY -> "Consultando memória local…"
+        FunctionCallingEngine.TOOL_SAVE_MEMORY -> "Salvando memória persistente…"
+        FunctionCallingEngine.TOOL_ANALYZE_CODE -> "Analisando código…"
+        FunctionCallingEngine.TOOL_CREATE_PROJECT -> "Criando projeto…"
+        FunctionCallingEngine.TOOL_RUN_TESTS -> "Executando testes no sandbox…"
+        FunctionCallingEngine.TOOL_GET_DEVICE_STATUS -> "Lendo status do dispositivo…"
+        FunctionCallingEngine.TOOL_READ_WEBPAGE -> "Lendo página HTTPS…"
         else -> "Pesquisando notícias e fontes na web…"
+    }
+
+    internal fun likelyNeedsAgentTools(userMessage: String): Boolean {
+        val lower = userMessage.lowercase()
+        val keywords = listOf(
+            "arquivo", "arquivos", "sandbox", "listar", "leia o arquivo", "ler arquivo",
+            "edite o arquivo", "editar arquivo", "escreva no arquivo", "escrever no arquivo",
+            "criar arquivo", "crie um arquivo", "analisar código", "analisar codigo",
+            "analise o código", "analise o codigo", "analisar projeto", "testes do projeto",
+            "rodar testes", "executar testes", "buscar no código", "buscar no codigo",
+            "procurar no projeto", "criar projeto", "novo projeto", "depurar", "debugar",
+            "salve na memória", "salve na memoria", "guardar na memória", "guardar na memoria",
+            "pesquisar na memória", "pesquisar na memoria", "buscar na memória", "buscar na memoria",
+            "lembre que", "lembrar que", "o que você lembra", "o que voce lembra",
+            "status do dispositivo", "ram livre", "armazenamento livre", "https://"
+        )
+        return keywords.any { it in lower }
     }
 
     internal fun isGroundingToolUnavailable(e: Exception): Boolean {

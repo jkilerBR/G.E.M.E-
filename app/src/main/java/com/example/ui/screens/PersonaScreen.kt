@@ -86,6 +86,7 @@ import com.example.agent.AgentRunReport
 import com.example.agent.ImprovementProposal
 import com.example.agent.MultiAgentAutonomyMode
 import com.example.agent.MultiAgentRunState
+import com.example.agent.PersistentTaskState
 import com.example.localai.HybridRouterState
 import com.example.localai.LocalEngineStatus
 import com.example.localai.LocalResourceSnapshot
@@ -191,7 +192,7 @@ fun PersonaScreen(
     onInterruptVoice: () -> Unit = {},
     agentLastReport: AgentRunReport? = null,
     improvementProposals: List<ImprovementProposal> = emptyList(),
-    agentToolCount: Int = 12,
+    agentToolCount: Int = 13,
     onRunAgentDiagnostic: () -> Unit = {},
     onInspectImprovements: () -> Unit = {},
     onApplyProposal: (String) -> Unit = {},
@@ -209,9 +210,12 @@ fun PersonaScreen(
     onTestLocalInference: () -> Unit = {},
     onUnloadLocalModel: () -> Unit = {},
     multiAgentState: MultiAgentRunState = MultiAgentRunState(),
+    persistentTasks: List<PersistentTaskState> = emptyList(),
     onSelectMultiAgentMode: (MultiAgentAutonomyMode) -> Unit = {},
     onRunMultiAgentDiagnostic: () -> Unit = {},
     onCancelMultiAgentRun: () -> Unit = {},
+    onResumePersistentTask: (Long) -> Unit = {},
+    onCancelPersistentTask: (Long) -> Unit = {},
     storageStats: MemoryStorageStats? = null,
     hasMicPermission: Boolean = false,
     onRequestMicPermission: () -> Unit = {},
@@ -446,9 +450,12 @@ fun PersonaScreen(
                 item {
                     MultiAgentPanelCard(
                         state = multiAgentState,
+                        persistentTasks = persistentTasks,
                         onSelectMode = onSelectMultiAgentMode,
                         onRunOrchestration = onRunMultiAgentDiagnostic,
-                        onCancel = onCancelMultiAgentRun
+                        onCancel = onCancelMultiAgentRun,
+                        onResumeTask = onResumePersistentTask,
+                        onCancelTask = onCancelPersistentTask
                     )
                 }
             }

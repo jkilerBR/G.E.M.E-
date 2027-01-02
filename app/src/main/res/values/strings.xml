@@ -2,7 +2,7 @@
     <string name="app_name">ASSISTENTE</string>
     <string name="brand_company">ASSISTENTE</string>
     <string name="brand_company_full">Inteligência Artificial Pessoal Híbrida</string>
-    <string name="system_version_badge">v2.0</string>
+    <string name="system_version_badge">v4.2</string>
     <string name="system_classification">Arquitetura Cognitiva Híbrida • Online &amp; Offline</string>
 
     <string name="nav_core">Núcleo</string>
@@ -63,7 +63,7 @@
     <string name="persona_rate_label">Velocidade da fala</string>
     <string name="persona_low_perf_title">Modo de desempenho reduzido</string>
     <string name="persona_low_perf_desc">Reduz partículas e animações contínuas para economizar bateria e atender preferências de movimento reduzido.</string>
-    <string name="persona_about_title">ASSISTENTE 2.0 • IA Pessoal Híbrida</string>
+    <string name="persona_about_title">ASSISTENTE 4.2 • IA Pessoal Híbrida</string>
     <string name="persona_about_body">Sistema cognitivo híbrido com memória hierárquica local (Room/SQLite), consolidação de conhecimento web, personalidade adaptativa, ferramentas de programação e inteligência online via Firebase AI Logic (Gemini). Nenhum retreinamento automático de pesos é realizado.</string>
     <string name="persona_engine_label">Motor Online: Gemini • Motor Offline: Gerenciador Local (OIM)</string>
 
@@ -98,7 +98,7 @@
 
     <string name="widget_label">ASSISTENTE</string>
     <string name="widget_prompt">Pergunte ao ASSISTENTE…</string>
-    <string name="widget_subtitle">ASSISTENTE 2.0 • Toque para falar</string>
+    <string name="widget_subtitle">ASSISTENTE 4.2 • Toque para falar</string>
     <string name="widget_description">Barra rápida de voz e texto do ASSISTENTE na tela inicial</string>
 
     <string name="shortcut_talk_short">Falar agora</string>

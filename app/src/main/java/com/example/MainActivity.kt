@@ -219,6 +219,11 @@ private fun DarkAssistantApp(
     val modelDownloadProgress by viewModel.modelDownloadProgress.collectAsStateWithLifecycle()
     val hybridRouterState by viewModel.hybridRouterState.collectAsStateWithLifecycle()
     val multiAgentState by viewModel.multiAgentState.collectAsStateWithLifecycle()
+    val persistentTasks by viewModel.persistentTasks.collectAsStateWithLifecycle()
+    val projectIndexSummary by viewModel.projectIndexSummary.collectAsStateWithLifecycle()
+    val projectSearchHits by viewModel.projectSearchHits.collectAsStateWithLifecycle()
+    val lastDebugReport by viewModel.lastDebugReport.collectAsStateWithLifecycle()
+    val managedPatches by viewModel.managedPatches.collectAsStateWithLifecycle()
     val operationalTrace by viewModel.operationalTrace.collectAsStateWithLifecycle()
     val agentLastReport by viewModel.agentLastReport.collectAsStateWithLifecycle()
     val improvementProposals by viewModel.improvementProposals.collectAsStateWithLifecycle()
@@ -626,6 +631,15 @@ private fun DarkAssistantApp(
                             onReadProjectFile = viewModel::readProjectFile,
                             onDeleteProjectFile = viewModel::deleteProjectFile,
                             onAnalyzeCode = viewModel::analyzeProjectCode,
+                            projectIndex = projectIndexSummary,
+                            projectSearchHits = projectSearchHits,
+                            lastDebugReport = lastDebugReport,
+                            managedPatches = managedPatches,
+                            onIndexProject = { id -> viewModel.indexSelectedProject(id, showMessage) },
+                            onSearchInProject = { id, q -> viewModel.searchInSelectedProject(id, q, showMessage) },
+                            onRunAutonomousDebug = { id -> viewModel.runAutonomousDebug(id, showMessage) },
+                            onApplyPatch = { id -> viewModel.approveAndApplyPatch(id, showMessage) },
+                            onRollbackPatch = { id -> viewModel.rollbackManagedPatch(id, showMessage) },
                             onShowMessage = showMessage
                         )
 
@@ -836,9 +850,12 @@ private fun DarkAssistantApp(
                             onTestLocalInference = { viewModel.testLocalInference(showMessage) },
                             onUnloadLocalModel = { viewModel.unloadLocalModel(showMessage) },
                             multiAgentState = multiAgentState,
+                            persistentTasks = persistentTasks,
                             onSelectMultiAgentMode = viewModel::setMultiAgentMode,
                             onRunMultiAgentDiagnostic = { viewModel.runMultiAgentDiagnostic(showMessage) },
                             onCancelMultiAgentRun = viewModel::cancelMultiAgentRun,
+                            onResumePersistentTask = { id -> viewModel.resumePersistentTask(id, showMessage) },
+                            onCancelPersistentTask = { id -> viewModel.cancelPersistentTask(id, showMessage) },
                             storageStats = storageStats,
                             hasMicPermission = hasMicPermission,
                             onRequestMicPermission = {
