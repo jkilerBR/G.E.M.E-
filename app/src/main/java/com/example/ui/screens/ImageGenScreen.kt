@@ -615,11 +615,11 @@ private fun ImagePreviewStage(
 
 private fun saveBitmapToGallery(context: Context, bitmap: Bitmap): Uri? {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
-    val filename = "GEME_${System.currentTimeMillis()}.png"
+    val filename = "ASSISTENTE_${System.currentTimeMillis()}.png"
     val values = ContentValues().apply {
         put(MediaStore.Images.Media.DISPLAY_NAME, filename)
         put(MediaStore.Images.Media.MIME_TYPE, "image/png")
-        put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/GEME")
+        put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/ASSISTENTE")
         put(MediaStore.Images.Media.IS_PENDING, 1)
     }
     val resolver = context.contentResolver

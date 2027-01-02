@@ -52,10 +52,9 @@ class WebSearchGroundingRobolectricTest {
         val repo = DarkAiRepository()
         val instruction = repo.buildSystemInstructionText(PersonaSettings())
 
-        assertTrue(instruction.contains("POSSUI acesso real à internet"))
-        assertTrue(instruction.contains("AUTOMATICAMENTE"))
+        assertTrue(instruction.contains("possui acesso real à internet", ignoreCase = true))
+        assertTrue(instruction.contains("automaticamente", ignoreCase = true))
         assertTrue(instruction.contains("Nunca invente"))
-        assertTrue(instruction.contains("Mega da Virada"))
         assertFalse(instruction.contains("G.E.M.E"))
         assertEquals(4, DarkAiRepository.buildLiveWebFunctionDeclarations().size)
     }

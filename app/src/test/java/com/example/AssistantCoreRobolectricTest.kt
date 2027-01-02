@@ -62,11 +62,12 @@ class AssistantCoreRobolectricTest {
     @Test
     fun `app identity and new overlay and widget strings are present`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        assertEquals("GEME", context.getString(R.string.app_name))
-        assertEquals("GEME", context.getString(R.string.brand_company))
-        assertTrue(context.getString(R.string.history_empty_subtitle).contains("GEME"))
-        assertTrue(context.getString(R.string.persona_about_body).contains("GEME"))
-        assertTrue(context.getString(R.string.widget_subtitle).contains("GEME"))
+        assertEquals("ASSISTENTE", context.getString(R.string.app_name))
+        assertEquals("ASSISTENTE", context.getString(R.string.brand_company))
+        assertTrue(context.getString(R.string.history_empty_subtitle).contains("ASSISTENTE"))
+        assertTrue(context.getString(R.string.persona_about_title).contains("ASSISTENTE"))
+        assertTrue(context.getString(R.string.persona_about_body).contains("híbrido"))
+        assertTrue(context.getString(R.string.widget_subtitle).contains("ASSISTENTE"))
         assertTrue(context.getString(R.string.widget_prompt).isNotBlank())
         assertTrue(context.getString(R.string.account_link_button).isNotBlank())
         assertTrue(context.getString(R.string.overlay_open_sheet_button).isNotBlank())
@@ -114,7 +115,7 @@ class AssistantCoreRobolectricTest {
         val systemPrompt = repo.buildSystemInstructionText(settings)
         val enrichedPrompt = repo.buildEnrichedPrompt("Ligar lanterna", telemetry, skillResult)
 
-        assertTrue(systemPrompt.contains("GEME"))
+        assertTrue(systemPrompt.contains("ASSISTENTE"))
         assertFalse(systemPrompt.contains("G.E.M.E"))
         assertFalse(enrichedPrompt.contains("G.E.M.E"))
         assertFalse(enrichedPrompt.contains("SK-TORCH"))

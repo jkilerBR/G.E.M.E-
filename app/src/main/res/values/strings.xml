@@ -1,13 +1,14 @@
 <resources>
-    <string name="app_name">GEME</string>
-    <string name="brand_company">GEME</string>
-    <string name="brand_company_full">Gênese Estratégica de Mentes Evolutivas</string>
+    <string name="app_name">ASSISTENTE</string>
+    <string name="brand_company">ASSISTENTE</string>
+    <string name="brand_company_full">Inteligência Artificial Pessoal Híbrida</string>
     <string name="system_version_badge">v2.0</string>
-    <string name="system_classification">Inteligência Particular • Evolução Controlada</string>
+    <string name="system_classification">Arquitetura Cognitiva Híbrida • Online &amp; Offline</string>
 
     <string name="nav_core">Núcleo</string>
     <string name="nav_memory">Memória</string>
     <string name="nav_history">Histórico</string>
+    <string name="nav_projects">Projetos</string>
     <string name="nav_skills">Evolução</string>
     <string name="nav_image">Imagem</string>
     <string name="nav_persona">Sistema</string>
@@ -19,9 +20,15 @@
     <string name="status_executing">EXECUTANDO</string>
     <string name="status_error">ERRO</string>
 
-    <string name="orb_content_description">Núcleo holográfico da GEME. Toque para falar.</string>
-    <string name="geme_emblem_content_description">Logotipo oficial da GEME</string>
-    <string name="hologram_honesty_badge">Núcleo abstrato • aguardando modelo 3D (.glb)</string>
+    <string name="mode_online">MODO ONLINE</string>
+    <string name="mode_offline">MODO OFFLINE</string>
+    <string name="mode_limited">CONEXÃO LIMITADA</string>
+    <string name="mode_reconnecting">RECONECTANDO</string>
+
+    <string name="orb_content_description">Núcleo cognitivo do ASSISTENTE. Toque para falar.</string>
+    <string name="brand_emblem_content_description">Logotipo do ASSISTENTE</string>
+    <string name="geme_emblem_content_description">Logotipo do ASSISTENTE</string>
+    <string name="hologram_honesty_badge">Núcleo abstrato • arquitetura cognitiva ativa</string>
     <string name="hint_command_input">Envie uma solicitação ou comando…</string>
     <string name="cd_send_command">Enviar mensagem</string>
     <string name="cd_voice_mic">Ativar reconhecimento de voz</string>
@@ -33,13 +40,13 @@
     <string name="cd_delete_record">Excluir registro</string>
     <string name="cd_clear_history">Limpar histórico</string>
 
-    <string name="perm_mic_rationale">Permita o acesso ao microfone para interação por voz com a GEME. Nenhuma gravação é mantida em segundo plano.</string>
+    <string name="perm_mic_rationale">Permita o acesso ao microfone para interação por voz com o ASSISTENTE. Nenhuma gravação é mantida em segundo plano.</string>
     <string name="voice_not_available">Reconhecimento de voz integrado indisponível neste dispositivo. Use o campo de texto ou o botão do sistema.</string>
     <string name="voice_copied">Resposta copiada para a área de transferência.</string>
 
     <string name="history_search_hint">Buscar conversas ou respostas…</string>
     <string name="history_empty_title">Nenhum registro encontrado</string>
-    <string name="history_empty_subtitle">Suas interações e execuções verificadas da GEME aparecerão aqui.</string>
+    <string name="history_empty_subtitle">Suas interações e execuções verificadas do ASSISTENTE aparecerão aqui.</string>
     <string name="history_clear_title">Limpar histórico?</string>
     <string name="history_clear_body">Todo o histórico local de conversas será permanentemente removido.</string>
     <string name="action_cancel">Cancelar</string>
@@ -49,16 +56,16 @@
     <string name="action_test_voice">Testar voz</string>
 
     <string name="persona_section_sarcasm">Estilo de Comunicação</string>
-    <string name="persona_section_archetype">Modo Operacional GEME</string>
+    <string name="persona_section_archetype">Modo Operacional</string>
     <string name="persona_section_voice">Sistema de Voz</string>
     <string name="persona_auto_speak">Responder por áudio automaticamente</string>
     <string name="persona_pitch_label">Tom da voz</string>
     <string name="persona_rate_label">Velocidade da fala</string>
     <string name="persona_low_perf_title">Modo de desempenho reduzido</string>
     <string name="persona_low_perf_desc">Reduz partículas e animações contínuas para economizar bateria e atender preferências de movimento reduzido.</string>
-    <string name="persona_about_title">GEME 2.0 • Núcleo Particular</string>
-    <string name="persona_about_body">Inteligência artificial particular da GEME impulsionada por Firebase AI Logic (Gemini). Diferencia contexto da conversa, memória persistente local (Room) e treinamento de modelo (nenhum retreinamento automático de pesos é realizado).</string>
-    <string name="persona_engine_label">Motor: Gemini via Firebase AI Logic</string>
+    <string name="persona_about_title">ASSISTENTE 2.0 • IA Pessoal Híbrida</string>
+    <string name="persona_about_body">Sistema cognitivo híbrido com memória hierárquica local (Room/SQLite), consolidação de conhecimento web, personalidade adaptativa, ferramentas de programação e inteligência online via Firebase AI Logic (Gemini). Nenhum retreinamento automático de pesos é realizado.</string>
+    <string name="persona_engine_label">Motor Online: Gemini • Motor Offline: Gerenciador Local (OIM)</string>
 
     <string name="skills_telemetry_title">Telemetria Real do Dispositivo</string>
     <string name="skills_battery_label">Bateria</string>
@@ -70,7 +77,7 @@
     <string name="cd_open_overlay">Abrir modo sobreposição</string>
     <string name="cd_expand_app">Abrir aplicativo completo</string>
     <string name="cd_close_overlay">Fechar sobreposição</string>
-    <string name="cd_floating_bubble">Atalho flutuante da GEME</string>
+    <string name="cd_floating_bubble">Atalho flutuante do ASSISTENTE</string>
     <string name="overlay_bubble_closed">Atalho flutuante desativado.</string>
 
     <string name="persona_section_account">Conta Google e Nuvem</string>
@@ -83,19 +90,19 @@
 
     <string name="persona_section_overlay">Atalho e Sobreposição</string>
     <string name="overlay_toggle_title">Atalho flutuante sobre outros apps</string>
-    <string name="overlay_toggle_desc">Mantém um atalho da GEME acessível sobre a tela inicial e outros aplicativos.</string>
+    <string name="overlay_toggle_desc">Mantém um atalho do ASSISTENTE acessível sobre a tela inicial e outros aplicativos.</string>
     <string name="overlay_open_sheet_button">Abrir assistente sobreposto agora</string>
     <string name="overlay_pin_widget_button">Adicionar barra na tela inicial</string>
     <string name="overlay_permission_prompt">Permita “Exibir sobre outros apps” nas configurações para ativar o atalho flutuante.</string>
-    <string name="overlay_widget_pin_unsupported">Pressione a tela inicial e selecione o widget “GEME”.</string>
+    <string name="overlay_widget_pin_unsupported">Pressione a tela inicial e selecione o widget “ASSISTENTE”.</string>
 
-    <string name="widget_label">GEME</string>
-    <string name="widget_prompt">Pergunte à GEME…</string>
-    <string name="widget_subtitle">GEME 2.0 • Toque para falar</string>
-    <string name="widget_description">Barra rápida de voz e texto da GEME na tela inicial</string>
+    <string name="widget_label">ASSISTENTE</string>
+    <string name="widget_prompt">Pergunte ao ASSISTENTE…</string>
+    <string name="widget_subtitle">ASSISTENTE 2.0 • Toque para falar</string>
+    <string name="widget_description">Barra rápida de voz e texto do ASSISTENTE na tela inicial</string>
 
     <string name="shortcut_talk_short">Falar agora</string>
-    <string name="shortcut_talk_long">Falar com a GEME</string>
+    <string name="shortcut_talk_long">Falar com o ASSISTENTE</string>
     <string name="shortcut_overlay_short">Sobreposição</string>
     <string name="shortcut_overlay_long">Abrir assistente sobreposto</string>
     <string name="shortcut_skills_short">Evolução</string>
@@ -103,34 +110,35 @@
 
     <string name="image_studio_overline">ESTÚDIO VISUAL INTEGRADO</string>
     <string name="image_studio_title">Gerar Imagem</string>
-    <string name="image_studio_prompt_hint">Descreva a cena que a GEME deve gerar…</string>
+    <string name="image_studio_prompt_hint">Descreva a cena que o ASSISTENTE deve gerar…</string>
     <string name="image_studio_generate_cta">Gerar imagem grátis</string>
     <string name="image_studio_generating">Gerando imagem gratuita (Pollinations com reserva AI Horde — pode levar 15–90s)…</string>
     <string name="image_studio_free_note">Sem cartão e sem chave. Se o Pollinations estiver sobrecarregado (503), alterna automaticamente para AI Horde.</string>
-    <string name="image_studio_idle_title">Estúdio Holográfico</string>
+    <string name="image_studio_idle_title">Estúdio Visual</string>
     <string name="image_studio_idle_body">Descreva uma imagem ou escolha uma sugestão abaixo para gerar gratuitamente.</string>
     <string name="image_studio_save">Salvar</string>
     <string name="image_studio_share">Compartilhar</string>
     <string name="image_studio_saved">Imagem salva na galeria.</string>
     <string name="image_studio_save_error">Não foi possível salvar a imagem agora.</string>
-    <string name="image_studio_generated_cd">Imagem gerada pela GEME</string>
+    <string name="image_studio_generated_cd">Imagem gerada pelo ASSISTENTE</string>
     <string name="image_studio_recent_label">GERADAS NESTA SESSÃO</string>
     <string name="cd_open_image_studio">Abrir estúdio de imagens</string>
 
     <string name="persona_section_updates">Atualizações (GitHub)</string>
-    <string name="updates_description">Consulta o repositório oficial jkilerBR/G.E.M.E- por novas releases ou commits e abre o link seguro no navegador.</string>
+    <string name="updates_description">Consulta o repositório oficial por novas releases ou commits e abre o link seguro no navegador.</string>
     <string name="updates_check_button">Verificar atualizações</string>
     <string name="updates_checking">Consultando GitHub…</string>
     <string name="updates_open_github">Abrir atualização no GitHub</string>
     <string name="updates_open_repo">Ver repositório</string>
     <string name="updates_policy_note">Por segurança do Android e política da Play Store, o app não baixa nem instala APKs em segundo plano — a atualização é aberta no navegador.</string>
 
-    <string name="safety_protocol_title">Protocolo de Segurança da Humanidade</string>
-    <string name="safety_protocol_body">Diretriz imutável: dignidade humana, proteção contra danos físicos e psicológicos, privacidade, transparência de limitações e proibição de ações externas sem autorização. Nenhuma evolução de skill pode desativar esta proteção.</string>
+    <string name="safety_protocol_title">Protocolo de Segurança e Integridade</string>
+    <string name="safety_protocol_body">Diretriz imutável: dignidade humana, proteção contra danos físicos e psicológicos, privacidade, transparência de limitações e proibição de ações externas ou destrutivas sem autorização. Nenhuma evolução pode desativar esta proteção.</string>
     <string name="memory_tab_entries">Memórias</string>
     <string name="memory_tab_history">Conversas</string>
+    <string name="memory_tab_web">Web Salva</string>
     <string name="memory_empty_title">Banco de memória vazio</string>
-    <string name="memory_empty_subtitle">Adicione preferências, fatos ou procedimentos reais. Todos os dados são armazenados localmente no banco Room e podem ser editados ou excluídos a qualquer momento.</string>
+    <string name="memory_empty_subtitle">Adicione preferências, fatos, decisões ou projetos. Todos os dados são armazenados localmente no banco Room e podem ser corrigidos, exportados ou excluídos a qualquer momento.</string>
     <string name="evolution_tab_skills">Skills</string>
     <string name="evolution_tab_proposals">Evoluções</string>
     <string name="evolution_propose_cta">Gerar proposta com IA</string>

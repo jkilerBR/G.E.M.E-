@@ -63,7 +63,8 @@ fun GemeHologram(
     stageHeight: Dp = 300.dp,
     reaction: HologramReaction = HologramReaction.NEUTRAL,
     showOrbitalRings: Boolean = true,
-    showScanline: Boolean = true
+    showScanline: Boolean = true,
+    isOffline: Boolean = false
 ) {
     val compact = stageHeight < 185.dp
     val effectiveReaction = when {
@@ -75,17 +76,23 @@ fun GemeHologram(
 
     val targetPrimary = when {
         status == AssistantStatus.ERROR -> Color(0xFFF87171)
+        isOffline && status == AssistantStatus.IDLE -> Color(0xFFFBBF24)
+        status == AssistantStatus.LISTENING -> Color(0xFF22D3EE)
+        status == AssistantStatus.SPEAKING -> Color(0xFF60A5FA)
         effectiveReaction == HologramReaction.NEUTRAL -> CORE_CYAN
         else -> lerp(CORE_CYAN, effectiveReaction.secondaryColor, 0.72f)
     }
     val targetAccent = when {
         status == AssistantStatus.ERROR -> Color(0xFFEF4444)
+        isOffline && status == AssistantStatus.IDLE -> Color(0xFF64748B)
+        status == AssistantStatus.THINKING -> Color(0xFF8B5CF6)
+        status == AssistantStatus.SPEAKING -> Color(0xFF2563EB)
         effectiveReaction == HologramReaction.NEUTRAL -> CORE_VIOLET
         else -> lerp(CORE_VIOLET, effectiveReaction.accentColor, 0.65f)
     }
 
-    val primaryColor by animateColorAsState(targetPrimary, tween(520), label = "core_primary")
-    val accentColor by animateColorAsState(targetAccent, tween(520), label = "core_accent")
+    val primaryColor by animateColorAsState(targetPrimary, tween(420), label = "core_primary")
+    val accentColor by animateColorAsState(targetAccent, tween(420), label = "core_accent")
 
     val breath: Float
     val orbit: Float
@@ -96,16 +103,17 @@ fun GemeHologram(
         orbit = 28f
         pulse = 0.2f
     } else {
-        val infinite = rememberInfiniteTransition(label = "geme_abstract_core")
+        val infinite = rememberInfiniteTransition(label = "assistente_neural_core")
         val bState by infinite.animateFloat(
             initialValue = 0f,
             targetValue = 1f,
             animationSpec = infiniteRepeatable(
                 animation = tween(
-                    durationMillis = when (status) {
-                        AssistantStatus.SPEAKING -> 900
-                        AssistantStatus.EXECUTING -> 1200
-                        AssistantStatus.THINKING -> 1700
+                    durationMillis = when {
+                        status == AssistantStatus.SPEAKING -> 900
+                        status == AssistantStatus.EXECUTING -> 1200
+                        status == AssistantStatus.THINKING -> 1650
+                        isOffline && status == AssistantStatus.IDLE -> 5200
                         else -> 3600
                     },
                     easing = LinearEasing
@@ -119,10 +127,11 @@ fun GemeHologram(
             targetValue = 360f,
             animationSpec = infiniteRepeatable(
                 animation = tween(
-                    durationMillis = when (status) {
-                        AssistantStatus.EXECUTING -> 3600
-                        AssistantStatus.THINKING -> 4800
-                        else -> 14000
+                    durationMillis = when {
+                        status == AssistantStatus.EXECUTING -> 3800
+                        status == AssistantStatus.THINKING -> 5200
+                        isOffline && status == AssistantStatus.IDLE -> 22000
+                        else -> 15000
                     },
                     easing = LinearEasing
                 ),
@@ -135,7 +144,7 @@ fun GemeHologram(
             targetValue = 1f,
             animationSpec = infiniteRepeatable(
                 animation = tween(
-                    durationMillis = if (status == AssistantStatus.LISTENING) 1400 else 2800,
+                    durationMillis = if (status == AssistantStatus.LISTENING) 1300 else 2900,
                     easing = LinearEasing
                 ),
                 repeatMode = RepeatMode.Restart
@@ -147,7 +156,8 @@ fun GemeHologram(
         pulse = pState
     }
 
-    val cd = "${stringResource(R.string.orb_content_description)} Estado: ${status.name}."
+    val stateDesc = if (isOffline && status == AssistantStatus.IDLE) "OFFLINE" else status.name
+    val cd = "${stringResource(R.string.orb_content_description)} Estado: $stateDesc."
 
     Box(
         contentAlignment = Alignment.Center,

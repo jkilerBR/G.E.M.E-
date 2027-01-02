@@ -21,12 +21,16 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Memory
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Upload
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -61,16 +65,25 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import android.content.Intent
+import androidx.core.net.toUri
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.ui.platform.LocalContext
 import com.example.R
 import com.example.model.ChatEntry
 import com.example.model.MemoryItem
+import com.example.model.MemoryStorageStats
 import com.example.model.MemoryType
+import com.example.model.WebKnowledgeItem
+import com.example.model.WebSourceLink
+import com.example.ui.theme.AmberWarning
 import com.example.ui.theme.DeepSpaceSurface
 import com.example.ui.theme.DeepSpaceSurfaceHigh
 import com.example.ui.theme.DeepSpaceVoid
 import com.example.ui.theme.ElectricBlue
 import com.example.ui.theme.ElectricBlueBright
 import com.example.ui.theme.ElectricBlueContainer
+import com.example.ui.theme.EmeraldOnline
 import com.example.ui.theme.ErrorCoral
 import com.example.ui.theme.HoloBorder
 import com.example.ui.theme.HoloCyan
@@ -82,22 +95,32 @@ import java.util.Date
 import java.util.Locale
 
 private enum class MemoryTab(val label: String) {
+    HISTORY("Conversas"),
     MEMORIES("Memórias"),
-    HISTORY("Conversas")
+    WEB("Conhecimento"),
+    FILES("Arquivos")
 }
 
 @Composable
 fun MemoryScreen(
     memories: List<MemoryItem>,
     historyEntries: List<ChatEntry>,
+    webKnowledge: List<WebKnowledgeItem> = emptyList(),
+    projects: List<com.example.model.AssistantProjectItem> = emptyList(),
+    storageStats: MemoryStorageStats? = null,
     isCloudLinked: Boolean,
     onAddMemory: (MemoryType, String, String) -> Unit,
     onUpdateMemory: (MemoryItem, MemoryType, String, String) -> Unit,
     onDeleteMemory: (Long) -> Unit,
+    onDeleteWebKnowledge: (Long) -> Unit = {},
+    onClearWebKnowledge: () -> Unit = {},
+    onExportBackup: () -> Unit = {},
+    onImportBackup: () -> Unit = {},
     onReplaySpeech: (String) -> Unit,
     onDeleteHistoryRecord: (Long) -> Unit,
     onClearAllHistory: () -> Unit,
     onShowMessage: (String) -> Unit,
+    reducedMotion: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     var activeTab by rememberSaveable { mutableStateOf(MemoryTab.MEMORIES) }
@@ -105,6 +128,9 @@ fun MemoryScreen(
     var selectedTypeName by rememberSaveable { mutableStateOf<String?>(null) }
     var showAddDialog by remember { mutableStateOf(false) }
     var editingMemory by remember { mutableStateOf<MemoryItem?>(null) }
+    var pendingDeleteMemory by remember { mutableStateOf<MemoryItem?>(null) }
+    var pendingDeleteWeb by remember { mutableStateOf<WebKnowledgeItem?>(null) }
+    var showClearWebDialog by remember { mutableStateOf(false) }
 
     val selectedType = selectedTypeName?.let { name -> MemoryType.entries.find { it.name == name } }
 
@@ -141,6 +167,42 @@ fun MemoryScreen(
         )
     }
 
+    pendingDeleteMemory?.let { target ->
+        ConfirmDeleteDialog(
+            title = "Excluir memória permanente?",
+            message = "A memória \"${target.title}\" será removida definitivamente do banco local.",
+            onDismiss = { pendingDeleteMemory = null },
+            onConfirm = {
+                onDeleteMemory(target.id)
+                pendingDeleteMemory = null
+            }
+        )
+    }
+
+    pendingDeleteWeb?.let { target ->
+        ConfirmDeleteDialog(
+            title = "Excluir conhecimento salvo?",
+            message = "A fonte \"${target.title}\" será removida do cache offline.",
+            onDismiss = { pendingDeleteWeb = null },
+            onConfirm = {
+                onDeleteWebKnowledge(target.id)
+                pendingDeleteWeb = null
+            }
+        )
+    }
+
+    if (showClearWebDialog) {
+        ConfirmDeleteDialog(
+            title = "Limpar conhecimento offline?",
+            message = "Todas as ${webKnowledge.size} fontes web salvas localmente serão excluídas permanentemente.",
+            onDismiss = { showClearWebDialog = false },
+            onConfirm = {
+                onClearWebKnowledge()
+                showClearWebDialog = false
+            }
+        )
+    }
+
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -160,7 +222,6 @@ fun MemoryScreen(
                 .widthIn(max = 720.dp)
                 .align(Alignment.Center)
         ) {
-            // Top segmented switcher between Memories and Conversation History
             Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -169,7 +230,7 @@ fun MemoryScreen(
                 ) {
                     Column {
                         Text(
-                            text = "ARMAZENAMENTO REAL • ROOM",
+                            text = "GERENCIADOR COGNITIVO • HCMS",
                             style = MaterialTheme.typography.labelSmall,
                             color = HoloCyan
                         )
@@ -179,18 +240,74 @@ fun MemoryScreen(
                             color = MaterialTheme.colorScheme.onBackground
                         )
                     }
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(HoloCyanContainer)
-                            .border(1.dp, HoloCyan.copy(alpha = 0.4f), RoundedCornerShape(10.dp))
-                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        IconButton(
+                            onClick = onExportBackup,
+                            modifier = Modifier.testTag("export_backup_button")
+                        ) {
+                            Icon(Icons.Rounded.Upload, contentDescription = "Exportar JSON", tint = HoloCyan, modifier = Modifier.size(20.dp))
+                        }
+                        IconButton(
+                            onClick = onImportBackup,
+                            modifier = Modifier.testTag("import_backup_button")
+                        ) {
+                            Icon(Icons.Rounded.Download, contentDescription = "Importar JSON", tint = HoloCyan, modifier = Modifier.size(20.dp))
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                // Compact Storage Telemetry Bar
+                Surface(
+                    color = DeepSpaceSurface.copy(alpha = 0.88f),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(1.dp, HoloBorder, RoundedCornerShape(14.dp))
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
-                        Text(
-                            text = "${memories.size} mem. • ${historyEntries.size} conv.",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = HoloCyan
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "${historyEntries.size} conv. • ${memories.size} mem. • ${webKnowledge.size} web",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            val savings = storageStats?.compressionSavingsPercent ?: 0
+                            val dbKb = ((storageStats?.dbSizeBytes ?: 0L) / 1024L).coerceAtLeast(0L)
+                            Text(
+                                text = buildString {
+                                    append("${dbKb} KB")
+                                    if (savings > 0) append(" • GZIP -$savings%")
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = HoloCyan
+                            )
+                        }
+                        val compressedRatio = if ((storageStats?.fullHistoryCount ?: 0) > 0) {
+                            ((storageStats?.compressedRecordsCount ?: 0).toFloat() / storageStats!!.fullHistoryCount).coerceIn(0f, 1f)
+                        } else 0f
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(4.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(DeepSpaceSurfaceHigh)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(if (compressedRatio > 0f) compressedRatio else 0.08f)
+                                    .height(4.dp)
+                                    .clip(RoundedCornerShape(2.dp))
+                                    .background(
+                                        Brush.horizontalGradient(listOf(ElectricBlue, HoloCyan))
+                                    )
+                            )
+                        }
                     }
                 }
                 Spacer(modifier = Modifier.height(10.dp))
@@ -211,7 +328,13 @@ fun MemoryScreen(
                             ),
                             modifier = Modifier.testTag("memory_tab_${tab.name.lowercase()}")
                         ) {
-                            Text(tab.label, maxLines = 1, softWrap = false)
+                            Text(
+                                text = tab.label,
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
                 }
@@ -225,6 +348,22 @@ fun MemoryScreen(
                     onDeleteRecord = onDeleteHistoryRecord,
                     onClearAll = onClearAllHistory,
                     onShowMessage = onShowMessage,
+                    modifier = Modifier.weight(1f)
+                )
+            } else if (activeTab == MemoryTab.WEB) {
+                WebKnowledgeTabContent(
+                    items = webKnowledge,
+                    onDelete = { id -> pendingDeleteWeb = webKnowledge.find { it.id == id } },
+                    onClearAll = { showClearWebDialog = true },
+                    onShowMessage = onShowMessage,
+                    modifier = Modifier.weight(1f)
+                )
+            } else if (activeTab == MemoryTab.FILES) {
+                MemoryFilesTabContent(
+                    projects = projects,
+                    storageStats = storageStats,
+                    onExportBackup = onExportBackup,
+                    onImportBackup = onImportBackup,
                     modifier = Modifier.weight(1f)
                 )
             } else {
@@ -374,7 +513,7 @@ fun MemoryScreen(
                                 MemoryItemCard(
                                     item = mem,
                                     onEdit = { editingMemory = mem },
-                                    onDelete = { onDeleteMemory(mem.id) }
+                                    onDelete = { pendingDeleteMemory = mem }
                                 )
                             }
                         }
@@ -418,6 +557,8 @@ private fun MemoryItemCard(
         MemoryType.PROCEDURAL -> Color(0xFF34D399)
         MemoryType.ADAPTIVE -> HoloCyan
         MemoryType.EVOLUTIVE -> HoloViolet
+        MemoryType.PROJECT -> ElectricBlueBright
+        MemoryType.CORRECTION -> AmberWarning
     }
 
     Surface(
@@ -465,6 +606,21 @@ private fun MemoryItemCard(
                 text = item.content,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = buildString {
+                    append(item.confidence.label)
+                    append(" • imp. ${item.importance}/5")
+                    if (item.sourceRecordIds.isNotEmpty()) {
+                        append(" • ref. #${item.sourceRecordIds.joinToString(",")}")
+                    }
+                    if (item.supersededById != null) {
+                        append(" • Substituída por #${item.supersededById}")
+                    }
+                },
+                style = MaterialTheme.typography.labelSmall,
+                color = if (item.supersededById != null) AmberWarning else HoloCyan.copy(alpha = 0.85f)
             )
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -573,4 +729,310 @@ private fun MemoryEditorDialog(
             }
         }
     )
+}
+
+@Composable
+private fun WebKnowledgeTabContent(
+    items: List<WebKnowledgeItem>,
+    onDelete: (Long) -> Unit,
+    onClearAll: () -> Unit,
+    onShowMessage: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val dateFmt = remember { SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.forLanguageTag("pt-BR")) }
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .padding(horizontal = 16.dp)
+    ) {
+        if (items.isNotEmpty()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Conhecimento salvo para uso offline (WKCE)",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                TextButton(onClick = onClearAll) {
+                    Text("Limpar", color = ErrorCoral)
+                }
+            }
+        }
+        if (items.isEmpty()) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text(
+                    text = "Nenhuma fonte web consolidada ainda. Pesquisas online são salvas automaticamente aqui para consulta offline.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(24.dp)
+                )
+            }
+        } else {
+            LazyColumn(
+                contentPadding = PaddingValues(bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                items(items, key = { it.id }) { item ->
+                    val stale = item.isStale()
+                    val badgeColor = if (stale) AmberWarning else EmeraldOnline
+                    Surface(
+                        color = DeepSpaceSurface.copy(alpha = 0.94f),
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(1.dp, HoloBorder, RoundedCornerShape(16.dp))
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(Icons.Rounded.Public, contentDescription = null, tint = HoloCyan, modifier = Modifier.size(15.dp))
+                                    Text(
+                                        text = item.domain,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = HoloCyan,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Text(
+                                    text = if (stale) "Desatualizado" else "Recente",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = badgeColor
+                                )
+                            }
+                            Text(
+                                text = item.title,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = item.summary,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 3,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = dateFmt.format(Date(item.consultedAtMs)),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
+                                )
+                                Row {
+                                    IconButton(onClick = {
+                                        if (WebSourceLink.isSafeWebUrl(item.url)) {
+                                            runCatching {
+                                                context.startActivity(
+                                                    Intent(Intent.ACTION_VIEW, item.url.toUri()).apply {
+                                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                    }
+                                                )
+                                            }.onFailure { onShowMessage("Não foi possível abrir o link.") }
+                                        }
+                                    }) {
+                                        Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = "Abrir fonte", tint = HoloCyan)
+                                    }
+                                    IconButton(onClick = { onDelete(item.id) }) {
+                                        Icon(Icons.Rounded.DeleteOutline, contentDescription = "Excluir registro", tint = ErrorCoral)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ConfirmDeleteDialog(
+    title: String,
+    message: String,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = DeepSpaceSurfaceHigh,
+        title = {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        },
+        text = {
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        },
+        confirmButton = {
+            Button(
+                onClick = onConfirm,
+                colors = ButtonDefaults.buttonColors(containerColor = ErrorCoral, contentColor = Color.Black)
+            ) {
+                Text("Excluir")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.action_cancel), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    )
+}
+
+@Composable
+private fun MemoryFilesTabContent(
+    projects: List<com.example.model.AssistantProjectItem>,
+    storageStats: MemoryStorageStats?,
+    onExportBackup: () -> Unit,
+    onImportBackup: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    LazyColumn(
+        modifier = modifier
+            .fillMaxSize()
+            .padding(horizontal = 16.dp),
+        contentPadding = PaddingValues(bottom = 28.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        item {
+            Surface(
+                color = DeepSpaceSurface.copy(alpha = 0.94f),
+                shape = RoundedCornerShape(18.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, HoloBorder, RoundedCornerShape(18.dp))
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "Backup e Armazenamento Local",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = buildString {
+                            append("Registros: ${storageStats?.fullHistoryCount ?: 0} conversas")
+                            append(" • ${storageStats?.compressedRecordsCount ?: 0} compactadas")
+                            append(" • ${storageStats?.projectCount ?: projects.size} projeto(s)")
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = onExportBackup,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                        ) {
+                            Icon(Icons.Rounded.Upload, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Exportar", maxLines = 1)
+                        }
+                        OutlinedButton(
+                            onClick = onImportBackup,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                        ) {
+                            Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Importar", maxLines = 1)
+                        }
+                    }
+                }
+            }
+        }
+
+        if (projects.isEmpty()) {
+            item {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 28.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "Nenhum arquivo de projeto salvo no sandbox local ainda.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center
+                    )
+                }
+            }
+        } else {
+            items(projects, key = { it.id }) { proj ->
+                Surface(
+                    color = DeepSpaceSurface.copy(alpha = 0.94f),
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(1.dp, HoloBorder, RoundedCornerShape(16.dp))
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = proj.name,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = proj.primaryLanguage,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = HoloCyan
+                            )
+                        }
+                        Text(
+                            text = if (proj.fileNames.isEmpty()) "Sem arquivos criados neste sandbox."
+                            else proj.fileNames.joinToString(" • "),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        }
+    }
 }

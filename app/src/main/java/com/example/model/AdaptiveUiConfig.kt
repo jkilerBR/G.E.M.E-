@@ -175,7 +175,7 @@ data class UiAdjustmentPatch(
     val showOrbitalRings: Boolean? = null,
     val showScanline: Boolean? = null,
     val resetToDefault: Boolean = false,
-    val reason: String = "Ajuste visual adaptativo sugerido pela GEME."
+    val reason: String = "Ajuste visual adaptativo sugerido pelo ASSISTENTE."
 ) {
     fun hasChanges(): Boolean =
         resetToDefault ||

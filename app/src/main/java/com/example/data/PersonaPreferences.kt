@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.model.AdaptivePersonalityProfile
 import com.example.model.AdaptiveUiConfig
 import com.example.model.PersonaArchetype
 import com.example.model.PersonaSettings
@@ -27,6 +28,8 @@ class PersonaPreferences(private val context: Context) {
         val LAST_SEEN_COMMIT_SHA = stringPreferencesKey("last_seen_commit_sha")
         val UI_CONFIG_JSON = stringPreferencesKey("adaptive_ui_config_json")
         val UI_CONFIG_PREVIOUS_JSON = stringPreferencesKey("adaptive_ui_config_prev_json")
+        val PERSONALITY_PROFILE_JSON = stringPreferencesKey("adaptive_personality_profile_json")
+        val DISABLED_SKILLS_CSV = stringPreferencesKey("disabled_skills_csv")
     }
 
     val settingsFlow: Flow<PersonaSettings> = context.personaDataStore.data.map { prefs ->
@@ -138,5 +141,47 @@ class PersonaPreferences(private val context: Context) {
 
     suspend fun setLastSeenCommitSha(sha: String) {
         context.personaDataStore.edit { it[Keys.LAST_SEEN_COMMIT_SHA] = sha.trim() }
+    }
+
+    val personalityProfileFlow: Flow<AdaptivePersonalityProfile> = context.personaDataStore.data.map { prefs ->
+        AdaptivePersonalityProfile.fromJsonString(prefs[Keys.PERSONALITY_PROFILE_JSON])
+            ?: AdaptivePersonalityProfile()
+    }
+
+    suspend fun savePersonalityProfile(profile: AdaptivePersonalityProfile) {
+        context.personaDataStore.edit { prefs ->
+            prefs[Keys.PERSONALITY_PROFILE_JSON] = profile.toJsonString()
+        }
+    }
+
+    suspend fun resetPersonalityProfile(): AdaptivePersonalityProfile {
+        val defaults = AdaptivePersonalityProfile(
+            lastEvolutionNote = "Perfil redefinido pelo usuário.",
+            lastEvolvedAtMs = System.currentTimeMillis()
+        )
+        savePersonalityProfile(defaults)
+        return defaults
+    }
+
+    val disabledSkillsFlow: Flow<Set<String>> = context.personaDataStore.data.map { prefs ->
+        prefs[Keys.DISABLED_SKILLS_CSV]
+            .orEmpty()
+            .split(",")
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .toSet()
+    }
+
+    suspend fun setSkillEnabled(skillId: String, enabled: Boolean) {
+        context.personaDataStore.edit { prefs ->
+            val current = prefs[Keys.DISABLED_SKILLS_CSV]
+                .orEmpty()
+                .split(",")
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .toMutableSet()
+            if (enabled) current.remove(skillId) else current.add(skillId)
+            prefs[Keys.DISABLED_SKILLS_CSV] = current.joinToString(",")
+        }
     }
 }

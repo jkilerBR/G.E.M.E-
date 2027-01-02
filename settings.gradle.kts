@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "GEME"
+rootProject.name = "ASSISTENTE"
 
 include(":app")

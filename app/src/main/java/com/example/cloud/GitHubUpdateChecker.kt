@@ -117,7 +117,7 @@ class GitHubUpdateChecker {
             val tagName = obj.optString("tag_name").trim().ifBlank { "release" }
             val name = obj.optString("name").trim().ifBlank { tagName }
             val body = obj.optString("body").trim().take(280)
-                .ifBlank { "Nova versão publicada no repositório oficial da GEME." }
+                .ifBlank { "Nova versão publicada no repositório oficial do ASSISTENTE." }
             val publishedAt = obj.optString("published_at").take(10)
             val htmlUrl = obj.optString("html_url").trim()
             val safePageUrl = htmlUrl.takeIf { isSafeGitHubUrl(it) } ?: GITHUB_REPO_URL

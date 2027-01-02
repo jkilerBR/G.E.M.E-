@@ -37,19 +37,19 @@ enum class PersonaArchetype(
         title = "Arquiteta Cognitiva",
         subtitle = "Visão sistêmica, memória e planejamento",
         voiceHint = "Cadência calma e estruturada",
-        promptFlavor = "Atue como arquiteta cognitiva da GEME, priorizando planejamento estruturado, correlação entre memórias autorizadas e clareza técnica."
+        promptFlavor = "Atue como arquiteta cognitiva do ASSISTENTE, priorizando planejamento estruturado, correlação entre memórias autorizadas e clareza técnica."
     ),
     EXECUTIVE(
         title = "Consultora Executiva",
         subtitle = "Objetiva, precisa e orientada a resultado",
         voiceHint = "Tom firme e objetivo",
-        promptFlavor = "Atue como consultora técnica executiva da GEME, sendo concisa, confiável e focada em decisões práticas e mensuráveis."
+        promptFlavor = "Atue como consultora técnica executiva do ASSISTENTE, sendo concisa, confiável e focada em decisões práticas e mensuráveis."
     ),
     GOTHIC(
-        title = "Assistente Adaptativa",
-        subtitle = "Natural, equilibrada e proativa",
+        title = "Assistente Adaptativo",
+        subtitle = "Natural, equilibrado e proativo",
         voiceHint = "Voz fluida e natural",
-        promptFlavor = "Atue como assistente particular adaptativa da GEME: educada, inteligente, transparente sobre limitações e agradável para conversa natural por voz."
+        promptFlavor = "Atue como ASSISTENTE pessoal adaptativo: educado, inteligente, transparente sobre limitações e natural para conversa por texto e voz."
     )
 }
 
@@ -151,7 +151,9 @@ data class ChatEntry(
     val webSources: List<WebSourceLink> = emptyList(),
     val webSearchQueries: List<String> = emptyList(),
     val groundedAtLabel: String? = null,
-    val searchEngineLabel: String? = null
+    val searchEngineLabel: String? = null,
+    val connectivityMode: ConnectivityStatus? = null,
+    val isOfflineResponse: Boolean = false
 )
 
 enum class ImageAspectOption(val label: String) {
@@ -166,7 +168,9 @@ enum class MemoryType(val label: String, val description: String) {
     SEMANTIC("Semântica", "Conhecimentos consolidados"),
     PROCEDURAL("Procedural", "Métodos e fluxos eficientes"),
     ADAPTIVE("Adaptativa", "Preferências do usuário"),
-    EVOLUTIVE("Evolutiva", "Histórico de melhorias nas skills")
+    EVOLUTIVE("Evolutiva", "Histórico de melhorias nas skills"),
+    PROJECT("Projeto", "Projetos e decisões técnicas"),
+    CORRECTION("Correção", "Informações corrigidas pelo usuário")
 }
 
 data class MemoryItem(
@@ -176,7 +180,12 @@ data class MemoryItem(
     val content: String,
     val source: String,
     val createdAtMs: Long,
-    val updatedAtMs: Long
+    val updatedAtMs: Long,
+    val layer: MemoryLayer = MemoryLayer.CONSOLIDATED,
+    val confidence: MemoryConfidence = MemoryConfidence.CONFIRMED,
+    val importance: Int = 3,
+    val sourceRecordIds: List<Long> = emptyList(),
+    val supersededById: Long? = null
 )
 
 enum class EvolutionRiskLevel(val label: String) {

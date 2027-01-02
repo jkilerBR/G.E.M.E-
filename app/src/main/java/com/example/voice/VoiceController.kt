@@ -257,7 +257,7 @@ class VoiceController(
         return Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, "pt-BR")
-            putExtra(RecognizerIntent.EXTRA_PROMPT, "Fale com a GEME…")
+            putExtra(RecognizerIntent.EXTRA_PROMPT, "Fale com o ASSISTENTE…")
         }
     }
 

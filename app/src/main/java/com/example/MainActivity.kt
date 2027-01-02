@@ -16,6 +16,13 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -44,13 +51,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.GraphicEq
-import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Icon
@@ -96,6 +103,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.ai.configureAppCheck
 import com.example.cloud.GitHubUpdateChecker
+import com.example.cognitive.OfflineIntelligenceEngine
+import com.example.model.ConnectivityStatus
 import com.example.model.EvolutionApprovalStatus
 import com.example.model.InputModality
 import com.example.model.ModuleDiagnostic
@@ -106,6 +115,7 @@ import com.example.ui.screens.EvolutionScreen
 import com.example.ui.screens.ImageGenScreen
 import com.example.ui.screens.MemoryScreen
 import com.example.ui.screens.PersonaScreen
+import com.example.ui.screens.ProjectsScreen
 import com.example.ui.theme.DeepSpaceLowest
 import com.example.ui.theme.DeepSpaceSurface
 import com.example.ui.theme.DeepSpaceSurfaceHigh
@@ -118,19 +128,23 @@ import com.example.ui.theme.HoloBorderSubtle
 import com.example.ui.theme.HoloCyan
 import com.example.ui.theme.IADasTrevasTheme
 import com.example.widget.DarkAssistantWidgetProvider
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private enum class AppDestination(
     val route: String,
     val labelRes: Int,
     val selectedIcon: ImageVector,
-    val unselectedIcon: ImageVector
+    val unselectedIcon: ImageVector,
+    val showInPrimaryNav: Boolean = true
 ) {
     CORE("core", R.string.nav_core, Icons.Rounded.GraphicEq, Icons.Outlined.GraphicEq),
     MEMORY("history", R.string.nav_memory, Icons.Rounded.Memory, Icons.Outlined.Memory),
+    PROJECTS("projects", R.string.nav_projects, Icons.Rounded.Code, Icons.Outlined.Code),
     SKILLS("skills", R.string.nav_skills, Icons.Rounded.AutoAwesome, Icons.Outlined.AutoAwesome),
-    IMAGE("image", R.string.nav_image, Icons.Rounded.Image, Icons.Outlined.Image),
-    PERSONA("persona", R.string.nav_persona, Icons.Rounded.Tune, Icons.Outlined.Tune)
+    PERSONA("persona", R.string.nav_persona, Icons.Rounded.Tune, Icons.Outlined.Tune),
+    IMAGE("image", R.string.nav_image, Icons.Rounded.AutoAwesome, Icons.Outlined.AutoAwesome, showInPrimaryNav = false)
 }
 
 class MainActivity : ComponentActivity() {
@@ -192,6 +206,17 @@ private fun DarkAssistantApp(
     val isRunningMaintenance by viewModel.isRunningMaintenance.collectAsStateWithLifecycle()
     val maintenanceFeedback by viewModel.maintenanceFeedback.collectAsStateWithLifecycle()
     val isBubbleActive by OverlayUtils.isBubbleActive.collectAsStateWithLifecycle()
+    val connectivitySnapshot by viewModel.connectivitySnapshot.collectAsStateWithLifecycle()
+    val personalityProfile by viewModel.personalityProfile.collectAsStateWithLifecycle()
+    val webKnowledgeEntries by viewModel.webKnowledgeEntries.collectAsStateWithLifecycle()
+    val storageStats by viewModel.storageStats.collectAsStateWithLifecycle()
+    val projects by viewModel.projects.collectAsStateWithLifecycle()
+    val executionLogs by viewModel.executionLogs.collectAsStateWithLifecycle()
+    val lastCodeAnalysis by viewModel.lastCodeAnalysis.collectAsStateWithLifecycle()
+    val projectFeedback by viewModel.projectFeedback.collectAsStateWithLifecycle()
+    val localModels by viewModel.localModels.collectAsStateWithLifecycle()
+    val deviceProfile by viewModel.deviceResourceProfile.collectAsStateWithLifecycle()
+    val dynamicSkills by viewModel.dynamicSkills.collectAsStateWithLifecycle()
 
     val startDest = remember(initialRoute) {
         AppDestination.entries.find { it.route == initialRoute } ?: AppDestination.CORE
@@ -287,6 +312,57 @@ private fun DarkAssistantApp(
         scope.launch { snackbarHostState.showSnackbar(msg) }
     }
 
+    val exportBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val json = viewModel.exportBackupJson()
+                val ok = withContext(Dispatchers.IO) {
+                    runCatching {
+                        context.contentResolver.openOutputStream(uri)?.use { out ->
+                            out.write(json.toByteArray(Charsets.UTF_8))
+                        } != null
+                    }.getOrDefault(false)
+                }
+                showMessage(if (ok) "Backup JSON exportado com sucesso." else "Falha ao gravar backup JSON.")
+            }
+        }
+    }
+
+    val importBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val raw = withContext(Dispatchers.IO) {
+                    runCatching {
+                        context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                    }.getOrNull()
+                }
+                if (raw.isNullOrBlank()) {
+                    showMessage("Não foi possível ler o arquivo selecionado.")
+                } else {
+                    viewModel.importBackupJson(raw, onDone = showMessage)
+                }
+            }
+        }
+    }
+
+    val pickLocalModelLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            }
+            viewModel.registerLocalModel(uri, onFeedback = showMessage)
+        }
+    }
+
     if (currentDestination != AppDestination.CORE) {
         BackHandler {
             currentDestination = AppDestination.CORE
@@ -331,7 +407,7 @@ private fun DarkAssistantApp(
                             tonalElevation = 0.dp,
                             windowInsets = WindowInsets.navigationBars
                         ) {
-                            AppDestination.entries.forEach { dest ->
+                            AppDestination.entries.filter { it.showInPrimaryNav }.forEach { dest ->
                                 val selected = currentDestination == dest
                                 NavigationBarItem(
                                     selected = selected,
@@ -352,7 +428,7 @@ private fun DarkAssistantApp(
                                     colors = NavigationBarItemDefaults.colors(
                                         selectedIconColor = HoloCyan,
                                         selectedTextColor = HoloCyan,
-                                        indicatorColor = DeepSpaceSurfaceHigh.copy(alpha = 0.72f),
+                                        indicatorColor = ElectricBlueContainer,
                                         unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
                                         unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
                                     ),
@@ -377,7 +453,7 @@ private fun DarkAssistantApp(
                         contentColor = MaterialTheme.colorScheme.onSurface
                     ) {
                         Spacer(modifier = Modifier.height(8.dp))
-                        AppDestination.entries.forEach { dest ->
+                        AppDestination.entries.filter { it.showInPrimaryNav }.forEach { dest ->
                             val selected = currentDestination == dest
                             NavigationRailItem(
                                 selected = selected,
@@ -395,9 +471,9 @@ private fun DarkAssistantApp(
                                     )
                                 },
                                 colors = NavigationRailItemDefaults.colors(
-                                    selectedIconColor = MaterialTheme.colorScheme.tertiary,
-                                    selectedTextColor = MaterialTheme.colorScheme.tertiary,
-                                    indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                                    selectedIconColor = HoloCyan,
+                                    selectedTextColor = HoloCyan,
+                                    indicatorColor = ElectricBlueContainer,
                                     unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
                                     unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
                                 ),
@@ -407,52 +483,113 @@ private fun DarkAssistantApp(
                     }
                 }
 
-                Box(modifier = Modifier.weight(1f)) {
-                    when (currentDestination) {
-                        AppDestination.CORE -> CoreScreen(
-                            uiState = coreState,
-                            personaSettings = personaSettings,
-                            hasMicPermission = hasMicPermission,
-                            onRequestMicPermission = {
-                                micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                            },
-                            onMicClick = onMicAction,
-                            onStopClick = viewModel::stopVoiceOrSpeech,
-                            onInputChange = viewModel::updateInputText,
-                            onSendText = { viewModel.sendCommand(it, InputModality.TEXT) },
-                            onToggleAutoSpeak = viewModel::toggleAutoSpeak,
-                            onOpenGoogleAssistant = viewModel::openGoogleAssistantDirect,
-                            onOpenOverlay = {
-                                OverlayUtils.launchAssistantOverlay(context, autoListen = false)
-                            },
-                            onReplaySpeech = viewModel::speakText,
-                            onRetryLast = viewModel::retryLastCommand,
-                            onDismissExchange = viewModel::dismissLatestExchange,
-                            onDismissBanner = viewModel::clearBanner,
-                            onShowMessage = showMessage,
-                            canRollbackUi = canRollbackUi,
-                            pendingUiAdjustment = pendingUiAdjustment,
-                            onApplyPendingUi = viewModel::applyPendingUiAdjustment,
-                            onDismissPendingUi = viewModel::dismissPendingUiAdjustment,
-                            onRollbackUi = viewModel::rollbackUiConfig
-                        )
+                val activeModelLabel = remember(connectivitySnapshot.status, localModels, deviceProfile) {
+                    val selectedLocal = localModels.firstOrNull { it.isSelected }
+                    when {
+                        connectivitySnapshot.status == ConnectivityStatus.OFFLINE && selectedLocal != null && deviceProfile?.runtimeEngineAvailable == true ->
+                            selectedLocal.displayName
+                        connectivitySnapshot.status == ConnectivityStatus.OFFLINE ->
+                            "HCMS Offline"
+                        else -> "Gemini Online"
+                    }
+                }
+                val availableRamLabel = remember(deviceProfile) {
+                    val profile = deviceProfile
+                    if (profile != null && profile.availableRamMb > 0L) {
+                        "${OfflineIntelligenceEngine.formatMb(profile.availableRamMb)} RAM"
+                    } else ""
+                }
 
-                        AppDestination.MEMORY -> MemoryScreen(
-                            memories = memoryEntries,
-                            historyEntries = historyEntries,
-                            isCloudLinked = cloudAccount.isSignedIn,
-                            onAddMemory = viewModel::addMemory,
-                            onUpdateMemory = viewModel::updateMemory,
-                            onDeleteMemory = viewModel::deleteMemory,
-                            onReplaySpeech = viewModel::speakText,
-                            onDeleteHistoryRecord = viewModel::deleteHistoryRecord,
-                            onClearAllHistory = viewModel::clearAllHistory,
+                Box(modifier = Modifier.weight(1f)) {
+                    AnimatedContent(
+                        targetState = currentDestination,
+                        transitionSpec = {
+                            if (personaSettings.reducedMotion) {
+                                EnterTransition.None togetherWith ExitTransition.None
+                            } else {
+                                fadeIn(animationSpec = tween(180)) togetherWith fadeOut(animationSpec = tween(140))
+                            }
+                        },
+                        label = "destination_transition"
+                    ) { destination ->
+                        when (destination) {
+                            AppDestination.CORE -> CoreScreen(
+                                uiState = coreState,
+                                personaSettings = personaSettings,
+                                hasMicPermission = hasMicPermission,
+                                onRequestMicPermission = {
+                                    micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                },
+                                onMicClick = onMicAction,
+                                onStopClick = viewModel::stopVoiceOrSpeech,
+                                onInputChange = viewModel::updateInputText,
+                                onSendText = { viewModel.sendCommand(it, InputModality.TEXT) },
+                                onToggleAutoSpeak = viewModel::toggleAutoSpeak,
+                                onOpenGoogleAssistant = viewModel::openGoogleAssistantDirect,
+                                onOpenOverlay = {
+                                    OverlayUtils.launchAssistantOverlay(context, autoListen = false)
+                                },
+                                onOpenImageStudio = { currentDestination = AppDestination.IMAGE },
+                                onReplaySpeech = viewModel::speakText,
+                                onRetryLast = viewModel::retryLastCommand,
+                                onDismissExchange = viewModel::dismissLatestExchange,
+                                onDismissBanner = viewModel::clearBanner,
+                                onShowMessage = showMessage,
+                                canRollbackUi = canRollbackUi,
+                                pendingUiAdjustment = pendingUiAdjustment,
+                                onApplyPendingUi = viewModel::applyPendingUiAdjustment,
+                                onDismissPendingUi = viewModel::dismissPendingUiAdjustment,
+                                onRollbackUi = viewModel::rollbackUiConfig,
+                                recentHistory = historyEntries,
+                                activeModelLabel = activeModelLabel,
+                                availableRamLabel = availableRamLabel,
+                                onOpenHistory = { currentDestination = AppDestination.MEMORY }
+                            )
+
+                            AppDestination.MEMORY -> MemoryScreen(
+                                memories = memoryEntries,
+                                historyEntries = historyEntries,
+                                webKnowledge = webKnowledgeEntries,
+                                projects = projects,
+                                storageStats = storageStats,
+                                isCloudLinked = cloudAccount.isSignedIn,
+                                onAddMemory = viewModel::addMemory,
+                                onUpdateMemory = viewModel::updateMemory,
+                                onDeleteMemory = viewModel::deleteMemory,
+                                onDeleteWebKnowledge = viewModel::deleteWebKnowledge,
+                                onClearWebKnowledge = viewModel::clearWebKnowledge,
+                                onExportBackup = {
+                                    exportBackupLauncher.launch("assistente_backup.json")
+                                },
+                                onImportBackup = {
+                                    importBackupLauncher.launch(arrayOf("application/json", "text/*"))
+                                },
+                                onReplaySpeech = viewModel::speakText,
+                                onDeleteHistoryRecord = viewModel::deleteHistoryRecord,
+                                onClearAllHistory = viewModel::clearAllHistory,
+                                onShowMessage = showMessage,
+                                reducedMotion = personaSettings.reducedMotion
+                            )
+
+                        AppDestination.PROJECTS -> ProjectsScreen(
+                            projects = projects,
+                            executionLogs = executionLogs,
+                            lastCodeAnalysis = lastCodeAnalysis,
+                            projectFeedback = projectFeedback,
+                            onCreateProject = viewModel::createProject,
+                            onDeleteProject = viewModel::deleteProject,
+                            onSaveProjectFile = viewModel::saveProjectFile,
+                            onReadProjectFile = viewModel::readProjectFile,
+                            onDeleteProjectFile = viewModel::deleteProjectFile,
+                            onAnalyzeCode = viewModel::analyzeProjectCode,
                             onShowMessage = showMessage
                         )
 
                         AppDestination.SKILLS -> EvolutionScreen(
                             telemetry = coreState.telemetry,
                             skills = viewModel.skillCatalog,
+                            dynamicSkills = dynamicSkills,
+                            onToggleDynamicSkill = viewModel::setSkillEnabled,
                             evolutions = skillEvolutions,
                             isGeneratingProposal = isGeneratingProposal,
                             proposalFeedback = proposalFeedback,
@@ -488,7 +625,9 @@ private fun DarkAssistantApp(
                             onResetUiDefault = viewModel::resetUiConfigToDefault,
                             onRunDiagnostics = { viewModel.runSystemDiagnostics(showBanner = false) },
                             onRunAutoMaintenance = viewModel::runSafeAutoMaintenance,
-                            onCleanCache = { viewModel.cleanSafeCache(showBanner = false) }
+                            onCleanCache = { viewModel.cleanSafeCache(showBanner = false) },
+                            executionLogs = executionLogs,
+                            runtimeAvailable = deviceProfile?.runtimeEngineAvailable == true
                         )
 
                         AppDestination.IMAGE -> ImageGenScreen(
@@ -575,8 +714,36 @@ private fun DarkAssistantApp(
                                 } else {
                                     showMessage("Link de atualização inválido.")
                                 }
-                            }
+                            },
+                            connectivitySnapshot = connectivitySnapshot,
+                            personalityProfile = personalityProfile,
+                            deviceProfile = deviceProfile,
+                            localModels = localModels,
+                            onSelectOperationMode = viewModel::setPreferredOperationMode,
+                            onSelectAutonomy = viewModel::setAutonomyLevel,
+                            onUpdatePersonalityProfile = viewModel::updatePersonalityProfile,
+                            onResetPersonalityProfile = { viewModel.resetPersonalityProfile(showMessage) },
+                            onRefreshDeviceProfile = viewModel::refreshDeviceProfile,
+                            onPickModelSaf = { pickLocalModelLauncher.launch(arrayOf("*/*")) },
+                            onScanLocalModels = { viewModel.scanLocalModels(showMessage) },
+                            onSelectLocalModel = viewModel::selectLocalModel,
+                            onDeleteLocalModel = viewModel::deleteLocalModel,
+                            onToggleAutoWeb = viewModel::setAutoWebSearch,
+                            onToggleCloudSync = viewModel::setAllowCloudSync,
+                            storageStats = storageStats,
+                            hasMicPermission = hasMicPermission,
+                            onRequestMicPermission = {
+                                micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                            },
+                            onExportBackup = {
+                                exportBackupLauncher.launch("assistente_backup.json")
+                            },
+                            onImportBackup = {
+                                importBackupLauncher.launch(arrayOf("application/json", "text/*"))
+                            },
+                            onClearAllHistory = viewModel::clearAllHistory
                         )
+                        }
                     }
                 }
 

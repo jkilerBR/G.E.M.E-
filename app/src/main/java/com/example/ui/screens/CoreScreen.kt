@@ -42,6 +42,7 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.Public
@@ -60,6 +61,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -83,6 +85,7 @@ import coil.compose.AsyncImage
 import com.example.R
 import com.example.model.AssistantStatus
 import com.example.model.ChatEntry
+import com.example.model.ConnectivityStatus
 import com.example.model.HologramReaction
 import com.example.model.PersonaSettings
 import com.example.model.UiAdjustmentPatch
@@ -119,6 +122,7 @@ fun CoreScreen(
     onToggleAutoSpeak: (Boolean) -> Unit,
     onOpenGoogleAssistant: () -> Unit,
     onOpenOverlay: () -> Unit,
+    onOpenImageStudio: () -> Unit = {},
     onReplaySpeech: (String) -> Unit,
     onRetryLast: () -> Unit,
     onDismissExchange: () -> Unit,
@@ -129,30 +133,55 @@ fun CoreScreen(
     onApplyPendingUi: () -> Unit = {},
     onDismissPendingUi: () -> Unit = {},
     onRollbackUi: () -> Unit = {},
+    recentHistory: List<ChatEntry> = emptyList(),
+    activeModelLabel: String = "Gemini Online",
+    availableRamLabel: String = "",
+    onOpenHistory: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val uiConfig = LocalAdaptiveUiConfig.current
     val context = LocalContext.current
     val copiedToast = stringResource(R.string.voice_copied)
     val hasExchange = uiState.latestExchange != null
+    val isOffline = uiState.connectivityStatus == ConnectivityStatus.OFFLINE
     val activeReaction = uiState.currentReaction
     val reactionGlow by animateColorAsState(
-        targetValue = activeReaction.primaryColor,
-        animationSpec = tween(520),
+        targetValue = when {
+            uiState.status == AssistantStatus.ERROR -> ErrorCoral
+            isOffline && uiState.status == AssistantStatus.IDLE -> AmberWarning
+            else -> activeReaction.primaryColor
+        },
+        animationSpec = tween(if (personaSettings.reducedMotion) 0 else 420),
         label = "core_reaction_glow"
     )
     val reactionAccent by animateColorAsState(
         targetValue = activeReaction.secondaryColor,
-        animationSpec = tween(520),
+        animationSpec = tween(if (personaSettings.reducedMotion) 0 else 420),
         label = "core_reaction_accent"
     )
 
     val backdropTint by animateColorAsState(
         targetValue = uiConfig.themePreset.backgroundTint,
-        animationSpec = tween(520),
+        animationSpec = tween(if (personaSettings.reducedMotion) 0 else 420),
         label = "core_backdrop_tint"
     )
     val themeAccent = MaterialTheme.colorScheme.tertiary
+    val executionStateLabel = when {
+        uiState.status == AssistantStatus.ERROR -> "ERRO"
+        uiState.status == AssistantStatus.LISTENING -> "OUVINDO"
+        uiState.status == AssistantStatus.THINKING || uiState.status == AssistantStatus.EXECUTING -> "PROCESSANDO"
+        uiState.status == AssistantStatus.SPEAKING -> "RESPONDENDO"
+        isOffline -> "OFFLINE"
+        else -> "REPOUSO"
+    }
+    val executionStateColor = when (executionStateLabel) {
+        "ERRO" -> ErrorCoral
+        "OUVINDO" -> HoloCyan
+        "PROCESSANDO" -> HoloVioletBright
+        "RESPONDENDO" -> ElectricBlueBright
+        "OFFLINE" -> AmberWarning
+        else -> EmeraldOnline
+    }
 
     BoxWithConstraints(
         modifier = modifier
@@ -161,21 +190,21 @@ fun CoreScreen(
                 Brush.verticalGradient(
                     colorStops = arrayOf(
                         0.0f to backdropTint,
-                        0.50f to DeepSpaceVoid,
-                        1.0f to Color(0xFF04070D)
+                        0.45f to DeepSpaceVoid,
+                        1.0f to Color(0xFF03060B)
                     )
                 )
             )
     ) {
+        // Keep neural core compact whenever a response is open so messages remain fully readable
         val baseHoloHeight = when {
-            maxHeight < 420.dp -> if (hasExchange) 136.dp else 188.dp
-            maxHeight < 520.dp -> if (hasExchange) 168.dp else 232.dp
-            maxHeight < 640.dp -> if (hasExchange) 188.dp else 276.dp
-            maxHeight < 760.dp -> if (hasExchange) 210.dp else 308.dp
-            else -> if (hasExchange) 224.dp else 328.dp
+            maxHeight < 440.dp -> if (hasExchange) 104.dp else 164.dp
+            maxHeight < 560.dp -> if (hasExchange) 118.dp else 208.dp
+            maxHeight < 700.dp -> if (hasExchange) 136.dp else 248.dp
+            else -> if (hasExchange) 148.dp else 276.dp
         }
         val adaptiveHoloHeight = (baseHoloHeight * uiConfig.holoScale.multiplier)
-            .coerceIn(124.dp, (maxHeight - 160.dp).coerceAtLeast(150.dp))
+            .coerceIn(100.dp, (maxHeight - 200.dp).coerceAtLeast(136.dp))
 
         Box(
             modifier = Modifier
@@ -183,11 +212,11 @@ fun CoreScreen(
                 .background(
                     Brush.radialGradient(
                         colors = listOf(
-                            reactionGlow.copy(alpha = 0.08f),
-                            reactionAccent.copy(alpha = 0.03f),
+                            reactionGlow.copy(alpha = 0.06f),
+                            reactionAccent.copy(alpha = 0.02f),
                             Color.Transparent
                         ),
-                        radius = 780f
+                        radius = 740f
                     )
                 )
         )
@@ -200,11 +229,11 @@ fun CoreScreen(
                 .padding(horizontal = uiConfig.density.horizontalPaddingDp.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Clean Minimalist Header: Brand GEME & Operational Status
+            // Minimalist Premium Header
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 14.dp, bottom = 8.dp),
+                    .padding(top = 12.dp, bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
@@ -215,6 +244,7 @@ fun CoreScreen(
                     val logoModifier = Modifier
                         .size(34.dp)
                         .clip(RoundedCornerShape(10.dp))
+                        .border(1.dp, HoloCyan.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
                     if (LocalInspectionMode.current) {
                         Image(
                             painter = painterResource(R.drawable.img_geme_logo_2_1798753534207),
@@ -230,7 +260,7 @@ fun CoreScreen(
                             modifier = logoModifier
                         )
                     }
-                    Spacer(modifier = Modifier.width(12.dp))
+                    Spacer(modifier = Modifier.width(10.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = stringResource(R.string.app_name),
@@ -239,7 +269,31 @@ fun CoreScreen(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        StatusPill(status = uiState.status)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(6.dp)
+                                    .clip(CircleShape)
+                                    .background(executionStateColor)
+                            )
+                            Text(
+                                text = executionStateLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = executionStateColor,
+                                maxLines = 1
+                            )
+                            if (uiState.activeMemoryHits > 0) {
+                                Text(
+                                    text = "• ${uiState.activeMemoryHits} mem.",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = HoloCyanSoft,
+                                    maxLines = 1
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -247,6 +301,14 @@ fun CoreScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(0.dp)
                 ) {
+                    HeaderGlassIconButton(
+                        icon = Icons.Rounded.Image,
+                        contentDescription = stringResource(R.string.nav_image),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        borderTint = Color.Transparent,
+                        onClick = onOpenImageStudio,
+                        testTag = "open_image_studio_button"
+                    )
                     HeaderGlassIconButton(
                         icon = Icons.Rounded.PictureInPictureAlt,
                         contentDescription = stringResource(R.string.cd_open_overlay),
@@ -274,6 +336,39 @@ fun CoreScreen(
                         borderTint = Color.Transparent,
                         onClick = { onToggleAutoSpeak(!personaSettings.autoSpeak) },
                         testTag = "toggle_tts_button"
+                    )
+                }
+            }
+
+            // Discreet Telemetry Strip: Modelo • Conectividade • RAM livre
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 6.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(DeepSpaceSurface.copy(alpha = 0.72f))
+                    .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(12.dp))
+                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = activeModelLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                ConnectivityModePill(status = uiState.connectivityStatus)
+                if (availableRamLabel.isNotBlank()) {
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = availableRamLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = HoloCyanSoft.copy(alpha = 0.85f),
+                        maxLines = 1
                     )
                 }
             }
@@ -411,8 +506,12 @@ fun CoreScreen(
                     reaction = activeReaction,
                     showOrbitalRings = uiConfig.showOrbitalRings,
                     showScanline = uiConfig.showScanline,
+                    isOffline = isOffline,
                     onClick = {
-                        if (uiState.status == AssistantStatus.LISTENING || uiState.status == AssistantStatus.SPEAKING) {
+                        if (uiState.status == AssistantStatus.LISTENING ||
+                            uiState.status == AssistantStatus.SPEAKING ||
+                            uiState.status == AssistantStatus.THINKING
+                        ) {
                             onStopClick()
                         } else {
                             onMicClick()
@@ -420,7 +519,7 @@ fun CoreScreen(
                     }
                 )
 
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(8.dp))
 
                 AnimatedContent(
                     targetState = Triple(uiState.status, uiState.partialTranscript, uiState.searchStatusLabel),
@@ -435,7 +534,8 @@ fun CoreScreen(
                         status == AssistantStatus.EXECUTING -> "Executando…"
                         status == AssistantStatus.SPEAKING -> "Respondendo…"
                         status == AssistantStatus.ERROR -> "Não foi possível responder agora."
-                        else -> "Toque para falar"
+                        isOffline -> "Modo offline • memória local disponível"
+                        else -> "Toque no núcleo para falar"
                     }
                     Text(
                         text = subtitleText,
@@ -444,10 +544,11 @@ fun CoreScreen(
                         } else {
                             MaterialTheme.typography.bodyMedium
                         },
-                        color = when (status) {
-                            AssistantStatus.LISTENING -> reactionAccent
-                            AssistantStatus.ERROR -> ErrorCoral
-                            AssistantStatus.THINKING -> HoloVioletBright
+                        color = when {
+                            status == AssistantStatus.LISTENING -> reactionAccent
+                            status == AssistantStatus.ERROR -> ErrorCoral
+                            status == AssistantStatus.THINKING -> HoloVioletBright
+                            isOffline && status == AssistantStatus.IDLE -> AmberWarning
                             else -> MaterialTheme.colorScheme.onSurfaceVariant
                         },
                         textAlign = TextAlign.Center,
@@ -457,12 +558,12 @@ fun CoreScreen(
                     )
                 }
 
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(4.dp))
 
                 Text(
                     text = stringResource(R.string.hologram_honesty_badge),
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.48f),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.52f),
                     textAlign = TextAlign.Center,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -470,7 +571,7 @@ fun CoreScreen(
                 )
 
                 uiState.latestExchange?.let { exchange ->
-                    Spacer(modifier = Modifier.height(12.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
                     ResponseCard(
                         entry = exchange,
                         onOpenUrl = { url -> openSafeWebUrl(context, url, onShowMessage) },
@@ -482,12 +583,72 @@ fun CoreScreen(
                         onRetry = onRetryLast,
                         onDismiss = onDismissExchange
                     )
-                    Spacer(modifier = Modifier.height(12.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
+                }
+
+                val historyToShow = remember(recentHistory, uiState.latestExchange?.id) {
+                    recentHistory.filter { it.id != uiState.latestExchange?.id }.take(3)
+                }
+                if (historyToShow.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "CONVERSAS RECENTES",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        TextButton(onClick = onOpenHistory) {
+                            Text("Ver todas", color = HoloCyan, style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        historyToShow.forEach { entry ->
+                            Surface(
+                                color = DeepSpaceSurface.copy(alpha = 0.68f),
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(14.dp))
+                                    .clickable { onOpenHistory() }
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Text(
+                                        text = entry.userText,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = entry.aiText,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
                 }
             }
 
             // Minimalist Graphite Glass Input Console
-            val isActive = uiState.status == AssistantStatus.LISTENING || uiState.status == AssistantStatus.SPEAKING
+            val isActive = uiState.status == AssistantStatus.LISTENING ||
+                uiState.status == AssistantStatus.SPEAKING ||
+                uiState.status == AssistantStatus.THINKING ||
+                uiState.status == AssistantStatus.EXECUTING
             Surface(
                 color = DeepSpaceSurface.copy(alpha = 0.90f),
                 shape = RoundedCornerShape(28.dp),
@@ -644,6 +805,31 @@ fun StatusPill(status: AssistantStatus) {
 }
 
 @Composable
+fun ConnectivityModePill(status: ConnectivityStatus) {
+    val (label, color) = when (status) {
+        ConnectivityStatus.ONLINE -> "ONLINE" to EmeraldOnline
+        ConnectivityStatus.LIMITED -> "LIMITADA" to AmberWarning
+        ConnectivityStatus.RECONNECTING -> "RECONECTANDO" to HoloCyan
+        ConnectivityStatus.OFFLINE -> "OFFLINE" to ErrorCoral
+    }
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(6.dp))
+            .background(color.copy(alpha = 0.14f))
+            .border(1.dp, color.copy(alpha = 0.45f), RoundedCornerShape(6.dp))
+            .padding(horizontal = 6.dp, vertical = 1.dp)
+            .testTag("connectivity_mode_pill")
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = color,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
 private fun ResponseCard(
     entry: ChatEntry,
     onOpenUrl: (String) -> Unit,
@@ -673,9 +859,13 @@ private fun ResponseCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "${entry.modality.label}  •  USUÁRIO",
+                    text = buildString {
+                        append(entry.modality.label)
+                        append("  •  ")
+                        append(if (entry.isOfflineResponse) "OFFLINE" else "USUÁRIO")
+                    },
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (entry.isOfflineResponse) AmberWarning else MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false)
@@ -738,7 +928,7 @@ private fun ResponseCard(
 
             if (entry.isStreaming && entry.aiText.isBlank()) {
                 Text(
-                    text = "Processando resposta da GEME…",
+                    text = "Processando resposta do ASSISTENTE…",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -947,6 +1137,6 @@ private fun openSafeWebUrl(context: Context, rawUrl: String, onError: (String) -
 private fun copyToClipboard(context: Context, text: String) {
     runCatching {
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-        clipboard?.setPrimaryClip(ClipData.newPlainText("GEME", text))
+        clipboard?.setPrimaryClip(ClipData.newPlainText("ASSISTENTE", text))
     }
 }

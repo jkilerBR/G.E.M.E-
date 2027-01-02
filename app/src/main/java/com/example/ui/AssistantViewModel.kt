@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.net.Uri
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -17,42 +18,76 @@ import com.example.cloud.CloudSyncRepository
 import com.example.cloud.GitHubUpdateChecker
 import com.example.cloud.GoogleAuthManager
 import com.example.cloud.GoogleSignInCancelledException
+import com.example.cognitive.AdaptivePersonalityEngine
+import com.example.cognitive.AiDevelopmentEngine
+import com.example.cognitive.AutonomousTaskEngine
+import com.example.cognitive.CognitiveMemoryEngine
+import com.example.cognitive.CognitiveOrchestrator
+import com.example.cognitive.ConnectivityOrchestrator
+import com.example.cognitive.DynamicSkillSystem
+import com.example.cognitive.LocalInferenceResult
+import com.example.cognitive.MemoryCommand
+import com.example.cognitive.OfflineIntelligenceEngine
+import com.example.cognitive.WebKnowledgeEngine
+import com.example.cognitive.resolvedTexts
+import com.example.cognitive.toChatEntry
+import com.example.cognitive.toDomain
 import com.example.data.AppDatabase
+import com.example.data.AssistantProjectEntity
+import com.example.data.BackupImportReport
 import com.example.data.CommandRecordEntity
+import com.example.data.MemoryBackupManager
+import com.example.data.MemoryCompression
 import com.example.data.MemoryEntryEntity
 import com.example.data.PersonaPreferences
 import com.example.data.SkillEvolutionEntity
+import com.example.model.AdaptivePersonalityProfile
 import com.example.model.AdaptiveUiConfig
+import com.example.model.AssistantProjectItem
 import com.example.model.AssistantStatus
+import com.example.model.AutonomyLevel
 import com.example.model.ChatEntry
+import com.example.model.CodeAnalysisResult
+import com.example.model.ConnectivitySnapshot
+import com.example.model.ConnectivityStatus
+import com.example.model.DeviceResourceProfile
 import com.example.model.DeviceTelemetry
+import com.example.model.DynamicSkillModule
 import com.example.model.EvolutionApprovalStatus
 import com.example.model.EvolutionRiskLevel
 import com.example.model.EvolutionTestStatus
+import com.example.model.ExecutionLogItem
 import com.example.model.HoloScaleOption
 import com.example.model.HologramReaction
-import com.example.model.detectHologramReaction
 import com.example.model.ImageAspectOption
 import com.example.model.InputModality
+import com.example.model.LocalModelItem
 import com.example.model.MaintenanceActionType
 import com.example.model.MaintenanceReport
+import com.example.model.MemoryConfidence
 import com.example.model.MemoryItem
+import com.example.model.MemoryLayer
+import com.example.model.MemoryStorageStats
 import com.example.model.MemoryType
 import com.example.model.ModuleDiagnostic
 import com.example.model.PersonaArchetype
 import com.example.model.PersonaSettings
+import com.example.model.PreferredOperationMode
 import com.example.model.SarcasmLevel
 import com.example.model.SkillDefinition
 import com.example.model.SkillEvolutionItem
 import com.example.model.UiAdjustmentPatch
 import com.example.model.UiDensityOption
 import com.example.model.UiThemePreset
+import com.example.model.WebKnowledgeItem
+import com.example.model.detectHologramReaction
 import com.example.skills.GemeSkillsEngine
 import com.example.skills.SystemMaintenanceEngine
 import com.example.voice.VoiceController
 import com.google.firebase.ai.type.Content
 import com.google.firebase.ai.type.content
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -65,6 +100,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
 
 private const val TAG = "AssistantViewModel"
 
@@ -78,6 +115,8 @@ data class CoreUiState(
     val searchStatusLabel: String? = null,
     val recognitionAvailable: Boolean = true,
     val currentReaction: HologramReaction = HologramReaction.NEUTRAL,
+    val connectivityStatus: ConnectivityStatus = ConnectivityStatus.ONLINE,
+    val activeMemoryHits: Int = 0,
     val telemetry: DeviceTelemetry = DeviceTelemetry(
         batteryPercent = -1,
         isCharging = false,
@@ -120,11 +159,27 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
     private val dao = db.commandRecordDao()
     private val memoryDao = db.memoryEntryDao()
     private val evolutionDao = db.skillEvolutionDao()
+    private val webKnowledgeDao = db.webKnowledgeDao()
+    private val projectDao = db.assistantProjectDao()
+    private val executionLogDao = db.executionLogDao()
+    private val localModelDao = db.localModelDao()
+    private val pendingSyncDao = db.pendingSyncDao()
     private val personaPreferences = PersonaPreferences(application)
     private val authManager = GoogleAuthManager(application)
     private val cloudSync = CloudSyncRepository(application)
     private val updateChecker = GitHubUpdateChecker()
     private val maintenanceEngine = SystemMaintenanceEngine(application, db)
+
+    // Integrated Cognitive Architecture (COE / HCMS / WKCE / OIM / ACO / AIDE / ATEE / CLMD)
+    private val connectivityOrchestrator = ConnectivityOrchestrator(application)
+    private val cognitiveMemory = CognitiveMemoryEngine(db)
+    private val webKnowledgeEngine = WebKnowledgeEngine(db)
+    private val offlineEngine = OfflineIntelligenceEngine(application, db)
+    private val developmentEngine = AiDevelopmentEngine(application)
+    private val taskEngine = AutonomousTaskEngine(db)
+    private val backupManager = MemoryBackupManager(db)
+
+    val connectivitySnapshot: StateFlow<ConnectivitySnapshot> = connectivityOrchestrator.snapshot
 
     val cloudAccount: StateFlow<CloudAccountState> = authManager.accountState
 
@@ -154,6 +209,18 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
 
     private val _pendingUiAdjustment = MutableStateFlow<UiAdjustmentPatch?>(null)
     val pendingUiAdjustment: StateFlow<UiAdjustmentPatch?> = _pendingUiAdjustment.asStateFlow()
+
+    private val _deviceResourceProfile = MutableStateFlow(offlineEngine.profileDevice())
+    val deviceResourceProfile: StateFlow<DeviceResourceProfile> = _deviceResourceProfile.asStateFlow()
+
+    private val _storageStats = MutableStateFlow<MemoryStorageStats?>(null)
+    val storageStats: StateFlow<MemoryStorageStats?> = _storageStats.asStateFlow()
+
+    private val _lastCodeAnalysis = MutableStateFlow<CodeAnalysisResult?>(null)
+    val lastCodeAnalysis: StateFlow<CodeAnalysisResult?> = _lastCodeAnalysis.asStateFlow()
+
+    private val _projectFeedback = MutableStateFlow<String?>(null)
+    val projectFeedback: StateFlow<String?> = _projectFeedback.asStateFlow()
 
     private var cloudCommandsJob: Job? = null
     private var cloudPersonaJob: Job? = null
@@ -212,20 +279,15 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
             initialValue = false
         )
 
+    val personalityProfile: StateFlow<AdaptivePersonalityProfile> = personaPreferences.personalityProfileFlow
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000L),
+            initialValue = AdaptivePersonalityProfile()
+        )
+
     val historyEntries: StateFlow<List<ChatEntry>> = dao.observeAll()
-        .map { rows ->
-            rows.map { row ->
-                ChatEntry(
-                    id = row.id,
-                    userText = row.userText,
-                    aiText = row.aiText,
-                    timestampMs = row.timestampMs,
-                    modality = InputModality.entries.find { it.name == row.modality } ?: InputModality.TEXT,
-                    skillCode = null,
-                    skillLabel = row.skillLabel
-                )
-            }
-        }
+        .map { rows -> rows.map { it.toChatEntry() } }
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000L),
@@ -233,24 +295,61 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
         )
 
     val memoryEntries: StateFlow<List<MemoryItem>> = memoryDao.observeAll()
-        .map { rows ->
-            rows.map { row ->
-                MemoryItem(
-                    id = row.id,
-                    type = MemoryType.entries.find { it.name == row.type } ?: MemoryType.ADAPTIVE,
-                    title = row.title,
-                    content = row.content,
-                    source = row.source,
-                    createdAtMs = row.createdAtMs,
-                    updatedAtMs = row.updatedAtMs
-                )
-            }
-        }
+        .map { rows -> rows.map { it.toDomain() } }
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000L),
             initialValue = emptyList()
         )
+
+    val webKnowledgeEntries: StateFlow<List<WebKnowledgeItem>> = webKnowledgeDao.observeAll()
+        .map { rows -> rows.map { it.toDomain() } }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000L),
+            initialValue = emptyList()
+        )
+
+    val projects: StateFlow<List<AssistantProjectItem>> = projectDao.observeAll()
+        .map { rows -> rows.map { it.toDomain() } }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000L),
+            initialValue = emptyList()
+        )
+
+    val executionLogs: StateFlow<List<ExecutionLogItem>> = executionLogDao.observeAll()
+        .map { rows -> rows.map { it.toDomain() } }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000L),
+            initialValue = emptyList()
+        )
+
+    val localModels: StateFlow<List<LocalModelItem>> = localModelDao.observeAll()
+        .map { rows -> rows.map { it.toDomain() } }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000L),
+            initialValue = emptyList()
+        )
+
+    val dynamicSkills: StateFlow<List<DynamicSkillModule>> = combine(
+        personaPreferences.disabledSkillsFlow,
+        executionLogs
+    ) { disabled, logs ->
+        val counts = logs.groupingBy { it.skillId }.eachCount()
+        DynamicSkillSystem.initialModules.map { mod ->
+            mod.copy(
+                enabled = mod.id !in disabled,
+                executionCount = counts[mod.id] ?: 0
+            )
+        }
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000L),
+        initialValue = DynamicSkillSystem.initialModules
+    )
 
     val skillEvolutions: StateFlow<List<SkillEvolutionItem>> = evolutionDao.observeAll()
         .map { rows ->
@@ -281,59 +380,68 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
     val moduleDiagnostics: StateFlow<List<ModuleDiagnostic>> = combine(
         coreState,
         memoryEntries,
-        skillEvolutions,
-        personaSettings
-    ) { core, mems, evos, settings ->
-        val applied = evos.count { it.approvalStatus == EvolutionApprovalStatus.APPLIED }
+        webKnowledgeEntries,
+        connectivitySnapshot,
+        personalityProfile
+    ) { core, mems, webs, conn, profile ->
         val latency = core.latestExchange?.totalResponseMs?.let { DarkAiRepository.formatLatency(it) } ?: "—"
+        val modelReady = localModels.value.any { it.isSelected && it.isAvailable }
+        val runtimeOk = offlineEngine.inferenceEngine.isRuntimeAvailable
         listOf(
             ModuleDiagnostic(
-                id = "cognitive",
-                name = "Cognitivo",
-                role = "Gemini via Firebase AI Logic",
-                statusLabel = "Ativo • $latency",
-                isActive = core.status != AssistantStatus.ERROR
-            ),
-            ModuleDiagnostic(
-                id = "memory",
-                name = "Memória",
-                role = "Banco Room persistente local",
-                statusLabel = "${mems.size} registros",
+                id = "hie",
+                name = "HIE • Inteligência Híbrida",
+                role = "Gemini online + adaptador offline honesto",
+                statusLabel = "${conn.status.label} • $latency",
                 isActive = true
             ),
             ModuleDiagnostic(
-                id = "security",
-                name = "Segurança",
-                role = "Protocolo Humano + App Check",
-                statusLabel = "Imutável • Ativo",
+                id = "hcms",
+                name = "HCMS • Memória Cognitiva",
+                role = "Camadas 1/2/3 em Room v3 com GZIP",
+                statusLabel = "${mems.count { it.supersededById == null }} consolidadas",
                 isActive = true
             ),
             ModuleDiagnostic(
-                id = "developer",
-                name = "Evolução",
-                role = "Versionamento e propostas IA",
-                statusLabel = "$applied aplicadas",
+                id = "wkce",
+                name = "WKCE • Conhecimento Web",
+                role = "Fontes verificadas salvas para uso offline",
+                statusLabel = "${webs.size} registros",
                 isActive = true
             ),
             ModuleDiagnostic(
-                id = "evaluator",
-                name = "Avaliador",
-                role = "Autotestes determinísticos locais",
-                statusLabel = "${skillCatalog.size} skills",
+                id = "oim",
+                name = "OIM • Inteligência Offline",
+                role = if (runtimeOk) "Runtime nativo ativo" else "Metadados e memória offline (sem runtime LLM)",
+                statusLabel = if (modelReady) "Modelo selecionado" else "Sem modelo",
+                isActive = runtimeOk || modelReady
+            ),
+            ModuleDiagnostic(
+                id = "ape",
+                name = "APE • Personalidade",
+                role = "Evolução gradual persistente",
+                statusLabel = "${profile.evolutionCount} adaptações",
                 isActive = true
             ),
             ModuleDiagnostic(
-                id = "research",
-                name = "Pesquisa",
-                role = "Google Search Grounding + Ferramentas Web",
-                statusLabel = "Ativa • Automática",
+                id = "aide",
+                name = "AIDE • Desenvolvimento",
+                role = "Análise estática e sandbox isolado",
+                statusLabel = "${projects.value.size} projetos",
                 isActive = true
             ),
             ModuleDiagnostic(
-                id = "interface",
-                name = "Interface",
-                role = if (settings.reducedMotion) "Canvas 2D • Reduzido" else "Canvas 2D • Holograma",
-                statusLabel = if (core.recognitionAvailable) "Voz OK" else "Texto",
+                id = "atee",
+                name = "ATEE • Execução Supervisionada",
+                role = "Planejamento, execução, verificação e log",
+                statusLabel = profile.autonomyLevel.label,
+                isActive = true
+            ),
+            ModuleDiagnostic(
+                id = "aco",
+                name = "ACO • Conectividade",
+                role = "Transição automática online/offline",
+                statusLabel = if (conn.pendingSyncCount > 0) "${conn.pendingSyncCount} na fila" else conn.status.label,
                 isActive = true
             )
         )
@@ -348,15 +456,33 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
     private var lastUserCommand: String? = null
 
     init {
+        connectivityOrchestrator.start()
+        viewModelScope.launch {
+            connectivitySnapshot.collect { snap ->
+                _coreState.update { it.copy(connectivityStatus = snap.status) }
+                if (snap.status == ConnectivityStatus.ONLINE &&
+                    personalityProfile.value.allowCloudSync &&
+                    cloudAccount.value.isSignedIn &&
+                    snap.pendingSyncCount > 0
+                ) {
+                    flushPendingSyncQueue()
+                }
+            }
+        }
+        viewModelScope.launch {
+            pendingSyncDao.observeCount().collect { count ->
+                connectivityOrchestrator.updatePendingSyncCount(count)
+            }
+        }
         viewModelScope.launch {
             if (evolutionDao.count() == 0) {
                 evolutionDao.insert(
                     SkillEvolutionEntity(
                         skillId = "identity_intro",
                         version = "2.0",
-                        title = "Migração Institucional GEME 2.0",
-                        summary = "Identidade atualizada para postura respeitosa, técnica, transparente e sujeita ao Protocolo de Segurança da Humanidade.",
-                        justification = "Alinhamento estrutural ao Prompt Mestre GEME 2.0 com proteção imutável de segurança.",
+                        title = "Reestruturação ASSISTENTE 2.0",
+                        summary = "Arquitetura cognitiva híbrida integrada: HCMS, CLMD, WKCE, OIM, ACO, APE, DSS, AIDE e ATEE.",
+                        justification = "Evolução estrutural para IA pessoal adaptativa, persistente, transparente e supervisionada.",
                         safetyCheckPassed = true,
                         testStatus = EvolutionTestStatus.PASSED.name,
                         approvalStatus = EvolutionApprovalStatus.APPLIED.name,
@@ -365,6 +491,7 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
                     )
                 )
             }
+            refreshStorageStats()
         }
         viewModelScope.launch {
             combine(
@@ -399,9 +526,21 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
                 }
             }
         }
-        val existingAccount = authManager.refreshAccountState()
-        if (existingAccount.isSignedIn && !existingAccount.uid.isNullOrBlank()) {
-            startCloudListeners(existingAccount.uid)
+        viewModelScope.launch {
+            personaPreferences.personalityProfileFlow.collect { profile ->
+                cloudSync.allowSync = profile.allowCloudSync
+                if (!profile.allowCloudSync) {
+                    stopCloudListeners()
+                }
+            }
+        }
+        viewModelScope.launch {
+            val allowSyncNow = personaPreferences.personalityProfileFlow.first().allowCloudSync
+            cloudSync.allowSync = allowSyncNow
+            val existingAccount = authManager.refreshAccountState()
+            if (allowSyncNow && existingAccount.isSignedIn && !existingAccount.uid.isNullOrBlank()) {
+                startCloudListeners(existingAccount.uid)
+            }
         }
     }
 
@@ -586,9 +725,9 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
             )
             personaPreferences.saveUiConfig(updated, storePrevious = false)
             _maintenanceFeedback.value = if (enabled) {
-                "Auto-ajustes visuais da GEME ativados (com reversão de 1 toque)."
+                "Auto-ajustes visuais do ASSISTENTE ativados (com reversão de 1 toque)."
             } else {
-                "Alterações visuais da GEME agora aguardam sua aprovação."
+                "Alterações visuais do ASSISTENTE agora aguardam sua aprovação."
             }
         }
     }
@@ -596,7 +735,7 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
     fun applyPendingUiAdjustment() {
         val patch = _pendingUiAdjustment.value ?: return
         _pendingUiAdjustment.value = null
-        applyUiPatch(patch, source = "GEME (aprovado)")
+        applyUiPatch(patch, source = "ASSISTENTE (aprovado)")
     }
 
     fun dismissPendingUiAdjustment() {
@@ -646,13 +785,13 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
             personaPreferences.saveUiConfig(updated, storePrevious = true)
             val description = patch.describeChanges()
             logUiEvolution("Ajuste de interface: $description", patch.reason, source)
-            val msg = if (source.startsWith("GEME")) {
-                "Interface ajustada pela GEME ($description). Reversível na aba Manutenção."
+            val msg = if (source.startsWith("ASSISTENTE")) {
+                "Interface ajustada pelo ASSISTENTE ($description). Reversível na aba Manutenção."
             } else {
                 "Interface atualizada: $description."
             }
             _maintenanceFeedback.value = msg
-            if (source.startsWith("GEME")) {
+            if (source.startsWith("ASSISTENTE")) {
                 _coreState.update { it.copy(bannerMessage = msg) }
             }
         }
@@ -775,11 +914,22 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
     // ---- Cloud Sync (Optional Google Account) ----
 
     private fun startCloudListeners(userId: String) {
+        if (!cloudSync.allowSync) {
+            stopCloudListeners()
+            return
+        }
         stopCloudListeners()
         cloudCommandsJob = viewModelScope.launch {
             cloudSync.observeCommands(userId).collect { cloudRecords ->
+                if (!cloudSync.allowSync) return@collect
                 for (record in cloudRecords) {
-                    val exists = dao.countByTimestampAndUserText(record.timestampMs, record.userText)
+                    val (resolvedUser, _) = record.resolvedTexts()
+                    val exists = dao.countByTimestampAndUserText(record.timestampMs, resolvedUser) +
+                        if (record.userText != resolvedUser) {
+                            dao.countByTimestampAndUserText(record.timestampMs, record.userText)
+                        } else {
+                            0
+                        }
                     if (exists == 0) {
                         dao.insert(record)
                     }
@@ -788,6 +938,7 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
         }
         cloudPersonaJob = viewModelScope.launch {
             cloudSync.observePersona(userId).collect { remoteSettings ->
+                if (!cloudSync.allowSync) return@collect
                 if (remoteSettings != null) {
                     personaPreferences.applySettings(remoteSettings)
                 }
@@ -808,8 +959,16 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
             result.onSuccess { state ->
                 val uid = state.uid
                 if (!uid.isNullOrBlank()) {
-                    startCloudListeners(uid)
-                    syncCloudNowInternal(onFeedback = { onFeedback("Conta Google vinculada. $it") })
+                    val syncAllowed = personaPreferences.personalityProfileFlow.first().allowCloudSync
+                    cloudSync.allowSync = syncAllowed
+                    if (syncAllowed) {
+                        startCloudListeners(uid)
+                        syncCloudNowInternal(onFeedback = { onFeedback("Conta Google vinculada. $it") })
+                    } else {
+                        val msg = "Conta Google vinculada. Sincronização em nuvem desativada por privacidade; ative em Sistema → Privacidade para enviar dados."
+                        _cloudStatusMessage.value = msg
+                        onFeedback(msg)
+                    }
                 }
             }.onFailure { err ->
                 if (err is GoogleSignInCancelledException) {
@@ -829,6 +988,15 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     private suspend fun syncCloudNowInternal(onFeedback: (String) -> Unit) {
+        val syncAllowed = personaPreferences.personalityProfileFlow.first().allowCloudSync
+        cloudSync.allowSync = syncAllowed
+        if (!syncAllowed) {
+            stopCloudListeners()
+            val msg = "Sincronização em nuvem bloqueada: ative a autorização explícita em Sistema → Privacidade."
+            _cloudStatusMessage.value = msg
+            onFeedback(msg)
+            return
+        }
         val account = authManager.refreshAccountState()
         if (!account.isSignedIn) {
             onFeedback("Vincule uma conta Google para sincronizar na nuvem.")
@@ -836,7 +1004,11 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
         }
         _isSyncingCloud.value = true
         try {
-            val localRecords = dao.getAllOnce()
+            val localRecords = dao.getAllOnce().map { record ->
+                val (u, a) = record.resolvedTexts()
+                if (record.userText == u && record.aiText == a) record
+                else record.copy(userText = u, aiText = a)
+            }
             val pushRes = cloudSync.pushLocalRecords(localRecords)
             val personaRes = cloudSync.savePersona(personaSettings.value)
             val msg = if (pushRes.isSuccess && personaRes.isSuccess) {
@@ -1058,6 +1230,18 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
             return
         }
 
+        val fileCreationReq = AiDevelopmentEngine.parseChatFileCreationRequest(cleaned)
+        if (fileCreationReq != null) {
+            handleChatFileCreation(fileCreationReq, cleaned, modality)
+            return
+        }
+
+        val memoryCommand = CognitiveMemoryEngine.parseMemoryManagementCommand(cleaned)
+        if (memoryCommand != null) {
+            handleMemoryManagementCommand(memoryCommand, cleaned, modality)
+            return
+        }
+
         lastUserCommand = cleaned
         voiceController.stopListening(userRequested = false)
         voiceController.stopSpeaking()
@@ -1106,29 +1290,222 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
         }
 
         activeGenerationJob = viewModelScope.launch {
-            try {
-                val relevantMemories = runCatching {
-                    memoryDao.getRecentForContext().map { row ->
-                        MemoryItem(
-                            id = row.id,
-                            type = MemoryType.entries.find { it.name == row.type } ?: MemoryType.ADAPTIVE,
-                            title = row.title,
-                            content = row.content,
-                            source = row.source,
-                            createdAtMs = row.createdAtMs,
-                            updatedAtMs = row.updatedAtMs
+            val connSnapshot = connectivityOrchestrator.refresh()
+            val profile = personaPreferences.personalityProfileFlow.first()
+            val activeMemory = runCatching { cognitiveMemory.retrieveActiveMemory(cleaned) }
+                .getOrNull()
+            val selectedModel = runCatching {
+                localModelDao.getAllOnce().firstOrNull { it.isSelected && it.isAvailable }?.toDomain()
+            }.getOrNull()
+            val hasReadyLocalModel = selectedModel != null && offlineEngine.inferenceEngine.isRuntimeAvailable
+            val route = CognitiveOrchestrator.decideRoute(
+                connectivity = connSnapshot.status,
+                preferredMode = profile.preferredMode,
+                hasReadyLocalModel = hasReadyLocalModel
+            )
+
+            _coreState.update { it.copy(activeMemoryHits = activeMemory?.totalMatched ?: 0) }
+
+            suspend fun persistAndAdapt(
+                replyText: String,
+                effectiveConn: ConnectivityStatus,
+                isOffline: Boolean,
+                modelUsed: String?,
+                firstTokenMs: Long? = null,
+                totalMs: Long? = null,
+                webSources: List<com.example.model.WebSourceLink> = emptyList(),
+                webSearchQueries: List<String> = emptyList(),
+                groundedAtLabel: String? = null,
+                searchEngineLabel: String? = null,
+                reaction: HologramReaction? = null
+            ) {
+                conversationHistory.add(content("user") { text(cleaned) })
+                conversationHistory.add(content("model") { text(replyText) })
+                if (conversationHistory.size > 12) {
+                    repeat(2) { conversationHistory.removeAt(0) }
+                }
+
+                val recordTimestamp = System.currentTimeMillis()
+                val saveAttempt = runCatching {
+                    cognitiveMemory.saveFullConversationTurn(
+                        userText = cleaned,
+                        aiText = replyText,
+                        modality = modality,
+                        skillLabel = skillResult?.title,
+                        connectivityMode = effectiveConn,
+                        timestampMs = recordTimestamp
+                    )
+                }
+                val savedId = saveAttempt.getOrDefault(-1L)
+                val persistenceWarning = saveAttempt.exceptionOrNull()?.let { err ->
+                    Log.e(TAG, "Failed to persist conversation turn in SQLite", err)
+                    "Resposta exibida, mas houve falha ao salvar no banco local (${err.localizedMessage ?: "erro de persistência"})."
+                }
+
+                // Layer 2 CALE consolidation + gradual APE adaptation
+                if (savedId > 0L) {
+                    runCatching { cognitiveMemory.consolidateFromUserTurn(cleaned, savedId, recordTimestamp) }
+                }
+                runCatching {
+                    val evolved = AdaptivePersonalityEngine.adaptFromUserInteraction(profile, cleaned, recordTimestamp)
+                    if (evolved != null) personaPreferences.savePersonalityProfile(evolved)
+                }
+                if (webSources.isNotEmpty()) {
+                    runCatching { webKnowledgeEngine.consolidateSources(cleaned, webSources, replyText, recordTimestamp) }
+                }
+                runCatching { refreshStorageStats() }
+
+                // Authorized cloud sync or offline queue
+                if (savedId > 0L && profile.allowCloudSync && cloudSync.allowSync && cloudAccount.value.isSignedIn) {
+                    val entity = CommandRecordEntity(
+                        id = savedId,
+                        userText = cleaned,
+                        aiText = replyText,
+                        timestampMs = recordTimestamp,
+                        modality = modality.name,
+                        skillCode = null,
+                        skillLabel = skillResult?.title,
+                        connectivityMode = effectiveConn.name
+                    )
+                    if (effectiveConn == ConnectivityStatus.ONLINE) {
+                        viewModelScope.launch { cloudSync.uploadCommand(entity) }
+                    } else {
+                        runCatching {
+                            pendingSyncDao.enqueue(
+                                com.example.data.PendingSyncEntity(
+                                    entityType = "command",
+                                    entityId = savedId,
+                                    payloadHash = MemoryCompression.dedupKey("sync", "$savedId|$recordTimestamp"),
+                                    createdAtMs = recordTimestamp,
+                                    authorizedByUser = true
+                                )
+                            )
+                        }
+                    }
+                }
+
+                val canSpeak = settings.autoSpeak && voiceController.ttsUnavailableMessage.value == null
+                val chosenReaction = reaction ?: detectHologramReaction(cleaned, replyText)
+                val effectiveSkillLabel = skillResult?.title
+                    ?: if (isOffline) "Memória Local (Offline)" else searchEngineLabel?.takeIf { webSources.isNotEmpty() }
+
+                _coreState.update { state ->
+                    state.copy(
+                        status = if (canSpeak) AssistantStatus.SPEAKING else AssistantStatus.IDLE,
+                        searchStatusLabel = null,
+                        currentReaction = chosenReaction,
+                        connectivityStatus = effectiveConn,
+                        bannerMessage = persistenceWarning ?: state.bannerMessage,
+                        latestExchange = placeholder.copy(
+                            id = if (savedId > 0L) savedId else placeholderId,
+                            aiText = replyText,
+                            skillLabel = effectiveSkillLabel,
+                            isStreaming = false,
+                            isError = false,
+                            firstTokenMs = firstTokenMs,
+                            totalResponseMs = totalMs,
+                            modelUsed = modelUsed,
+                            webSources = webSources,
+                            webSearchQueries = webSearchQueries,
+                            groundedAtLabel = groundedAtLabel,
+                            searchEngineLabel = searchEngineLabel,
+                            connectivityMode = effectiveConn,
+                            isOfflineResponse = isOffline
+                        )
+                    )
+                }
+                if (settings.autoSpeak) {
+                    voiceController.speak(replyText, settings.voicePitch, settings.voiceRate)
+                }
+            }
+
+            if (route == CognitiveOrchestrator.RouteDecision.OFFLINE_LOCAL_MODEL && selectedModel != null) {
+                val startedMs = System.currentTimeMillis()
+                val promptWithMemory = aiRepository.buildEnrichedPrompt(
+                    userMessage = cleaned,
+                    telemetry = telemetryAfter,
+                    skillResult = skillResult,
+                    uiConfig = uiConfig.value,
+                    activeMemory = activeMemory
+                )
+                when (val localRes = offlineEngine.inferenceEngine.generate(promptWithMemory, selectedModel)) {
+                    is LocalInferenceResult.Success -> {
+                        persistAndAdapt(
+                            replyText = localRes.text,
+                            effectiveConn = connSnapshot.status,
+                            isOffline = true,
+                            modelUsed = localRes.modelName,
+                            firstTokenMs = localRes.latencyMs,
+                            totalMs = localRes.latencyMs
                         )
                     }
-                }.getOrDefault(emptyList())
+                    is LocalInferenceResult.RuntimeUnavailable -> {
+                        val (report, offlineSources) = CognitiveOrchestrator.buildHonestOfflineReport(
+                            query = cleaned,
+                            activeMemory = activeMemory ?: com.example.model.ActiveMemorySnapshot(),
+                            skillResultDetail = skillResult?.detail,
+                            runtimeUnavailableReason = localRes.reason
+                        )
+                        persistAndAdapt(
+                            replyText = report,
+                            effectiveConn = ConnectivityStatus.OFFLINE,
+                            isOffline = true,
+                            modelUsed = "HCMS Offline",
+                            totalMs = System.currentTimeMillis() - startedMs,
+                            webSources = offlineSources,
+                            searchEngineLabel = if (offlineSources.isNotEmpty()) "WKCE Offline" else null
+                        )
+                    }
+                    is LocalInferenceResult.Error -> {
+                        val (report, offlineSources) = CognitiveOrchestrator.buildHonestOfflineReport(
+                            query = cleaned,
+                            activeMemory = activeMemory ?: com.example.model.ActiveMemorySnapshot(),
+                            skillResultDetail = skillResult?.detail,
+                            runtimeUnavailableReason = localRes.message
+                        )
+                        persistAndAdapt(
+                            replyText = report,
+                            effectiveConn = ConnectivityStatus.OFFLINE,
+                            isOffline = true,
+                            modelUsed = "HCMS Offline",
+                            totalMs = System.currentTimeMillis() - startedMs,
+                            webSources = offlineSources
+                        )
+                    }
+                }
+                return@launch
+            }
 
+            if (route == CognitiveOrchestrator.RouteDecision.OFFLINE_MEMORY_ONLY) {
+                val (report, offlineSources) = CognitiveOrchestrator.buildHonestOfflineReport(
+                    query = cleaned,
+                    activeMemory = activeMemory ?: com.example.model.ActiveMemorySnapshot(),
+                    skillResultDetail = skillResult?.detail,
+                    runtimeUnavailableReason = offlineEngine.inferenceEngine.runtimeDescription
+                )
+                persistAndAdapt(
+                    replyText = report,
+                    effectiveConn = ConnectivityStatus.OFFLINE,
+                    isOffline = true,
+                    modelUsed = "HCMS Offline",
+                    totalMs = 0L,
+                    webSources = offlineSources,
+                    searchEngineLabel = if (offlineSources.isNotEmpty()) "WKCE Offline" else null
+                )
+                return@launch
+            }
+
+            try {
                 val replyResult = aiRepository.streamReply(
                     userMessage = cleaned,
                     conversationHistory = conversationHistory.takeLast(8),
                     settings = settings,
                     telemetry = telemetryAfter,
                     skillResult = skillResult,
-                    memoryContext = relevantMemories,
+                    memoryContext = activeMemory?.relevantMemories.orEmpty(),
                     uiConfig = uiConfig.value,
+                    personalityProfile = profile,
+                    activeMemory = activeMemory,
                     onReactionDetected = { aiReaction ->
                         _coreState.update { state ->
                             state.copy(currentReaction = aiReaction)
@@ -1170,67 +1547,28 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
                     return@launch
                 }
 
-                conversationHistory.add(content("user") { text(cleaned) })
-                conversationHistory.add(content("model") { text(reply) })
-                if (conversationHistory.size > 12) {
-                    repeat(2) { conversationHistory.removeAt(0) }
-                }
-
-                val recordTimestamp = System.currentTimeMillis()
-                val savedEntity = CommandRecordEntity(
-                    userText = cleaned,
-                    aiText = reply,
-                    timestampMs = recordTimestamp,
-                    modality = modality.name,
-                    skillCode = null,
-                    skillLabel = skillResult?.title
+                persistAndAdapt(
+                    replyText = reply,
+                    effectiveConn = ConnectivityStatus.ONLINE,
+                    isOffline = false,
+                    modelUsed = replyResult.modelUsed,
+                    firstTokenMs = replyResult.firstTokenMs,
+                    totalMs = replyResult.totalMs,
+                    webSources = replyResult.webSources,
+                    webSearchQueries = replyResult.webSearchQueries,
+                    groundedAtLabel = replyResult.groundedAtLabel,
+                    searchEngineLabel = replyResult.searchEngineLabel,
+                    reaction = replyResult.reaction
                 )
-                val savedId = dao.insert(savedEntity)
-
-                if (cloudAccount.value.isSignedIn) {
-                    viewModelScope.launch {
-                        cloudSync.uploadCommand(savedEntity)
-                    }
-                }
-
-                val canSpeak = settings.autoSpeak && voiceController.ttsUnavailableMessage.value == null
-                val chosenReaction = replyResult.reaction ?: detectHologramReaction(cleaned, reply)
-                val effectiveSkillLabel = skillResult?.title
-                    ?: replyResult.searchEngineLabel?.takeIf { replyResult.webSources.isNotEmpty() }
-                _coreState.update { state ->
-                    state.copy(
-                        status = if (canSpeak) AssistantStatus.SPEAKING else AssistantStatus.IDLE,
-                        searchStatusLabel = null,
-                        currentReaction = chosenReaction,
-                        latestExchange = placeholder.copy(
-                            id = savedId,
-                            aiText = reply,
-                            skillLabel = effectiveSkillLabel,
-                            isStreaming = false,
-                            isError = false,
-                            firstTokenMs = replyResult.firstTokenMs,
-                            totalResponseMs = replyResult.totalMs,
-                            modelUsed = replyResult.modelUsed,
-                            webSources = replyResult.webSources,
-                            webSearchQueries = replyResult.webSearchQueries,
-                            groundedAtLabel = replyResult.groundedAtLabel,
-                            searchEngineLabel = replyResult.searchEngineLabel
-                        )
-                    )
-                }
-
-                if (settings.autoSpeak) {
-                    voiceController.speak(reply, settings.voicePitch, settings.voiceRate)
-                }
 
                 // Execute validated live UI adjustment or queue for user approval
                 replyResult.uiAdjustment?.let { patch ->
                     if (uiConfig.value.autoApplyUiAdjustments) {
-                        applyUiPatch(patch, source = "GEME (auto)")
+                        applyUiPatch(patch, source = "ASSISTENTE (auto)")
                     } else {
                         _pendingUiAdjustment.value = patch
                         _coreState.update {
-                            it.copy(bannerMessage = "Sugestão visual da GEME: ${patch.describeChanges()}. Aprove ou descarte abaixo.")
+                            it.copy(bannerMessage = "Sugestão visual do ASSISTENTE: ${patch.describeChanges()}. Aprove ou descarte abaixo.")
                         }
                     }
                 }
@@ -1246,40 +1584,54 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
                 }
             } catch (e: TimeoutCancellationException) {
                 Log.e(TAG, "AI generation timed out", e)
-                _coreState.update { state ->
-                    state.copy(
-                        status = AssistantStatus.ERROR,
-                        searchStatusLabel = null,
-                        latestExchange = placeholder.copy(
-                            aiText = "Tempo esgotado ao contatar o núcleo Gemini. Verifique a conexão e tente novamente.",
-                            isStreaming = false,
-                            isError = true
-                        )
-                    )
-                }
+                val (report, offlineSources) = CognitiveOrchestrator.buildHonestOfflineReport(
+                    query = cleaned,
+                    activeMemory = activeMemory ?: com.example.model.ActiveMemorySnapshot(),
+                    skillResultDetail = skillResult?.detail,
+                    runtimeUnavailableReason = "Tempo esgotado ao contatar o serviço online. Mantive o contexto e busquei na memória local."
+                )
+                persistAndAdapt(
+                    replyText = report,
+                    effectiveConn = ConnectivityStatus.LIMITED,
+                    isOffline = true,
+                    modelUsed = "HCMS Fallback",
+                    webSources = offlineSources
+                )
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "AI generation failed", e)
                 val raw = e.localizedMessage.orEmpty()
                 val lower = raw.lowercase()
-                val msg = when {
-                    "unable to resolve host" in lower || "unknownhost" in lower ||
-                        "network" in lower || "failed to connect" in lower || "no address" in lower ->
-                        "Sem conexão com a internet no momento. Verifique o Wi-Fi ou dados móveis e tente novamente."
-                    raw.isNotBlank() -> raw
-                    else -> "Falha ao se comunicar com o serviço Firebase AI Logic."
-                }
-                _coreState.update { state ->
-                    state.copy(
-                        status = AssistantStatus.ERROR,
-                        searchStatusLabel = null,
-                        latestExchange = placeholder.copy(
-                            aiText = msg,
-                            isStreaming = false,
-                            isError = true
-                        )
+                val isNetworkError = "unable to resolve host" in lower || "unknownhost" in lower ||
+                    "network" in lower || "failed to connect" in lower || "no address" in lower
+                if (isNetworkError) {
+                    val (report, offlineSources) = CognitiveOrchestrator.buildHonestOfflineReport(
+                        query = cleaned,
+                        activeMemory = activeMemory ?: com.example.model.ActiveMemorySnapshot(),
+                        skillResultDetail = skillResult?.detail,
+                        runtimeUnavailableReason = "Conexão perdida durante a chamada online. ${offlineEngine.inferenceEngine.runtimeDescription}"
                     )
+                    persistAndAdapt(
+                        replyText = report,
+                        effectiveConn = ConnectivityStatus.OFFLINE,
+                        isOffline = true,
+                        modelUsed = "HCMS Fallback",
+                        webSources = offlineSources
+                    )
+                } else {
+                    val msg = raw.ifBlank { "Falha ao se comunicar com o serviço Firebase AI Logic." }
+                    _coreState.update { state ->
+                        state.copy(
+                            status = AssistantStatus.ERROR,
+                            searchStatusLabel = null,
+                            latestExchange = placeholder.copy(
+                                aiText = msg,
+                                isStreaming = false,
+                                isError = true
+                            )
+                        )
+                    }
                 }
             }
         }
@@ -1298,19 +1650,616 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
         val settings = personaSettings.value
         val sample = when (settings.archetype) {
             PersonaArchetype.ORACLE ->
-                "Olá. Eu sou GEME, desenvolvida pela empresa GEME. Meu módulo de planejamento e memória autorizada está pronto para auxiliar você."
+                "Olá. Eu sou o ASSISTENTE, sua inteligência artificial pessoal híbrida. Minha memória persistente está pronta para apoiar você."
             PersonaArchetype.EXECUTIVE ->
-                "GEME versão 2.0 operacional. Indique seu objetivo e entregarei uma análise clara, técnica e objetiva."
+                "ASSISTENTE versão 2.0 operacional. Indique seu objetivo e entregarei uma análise clara, estruturada e objetiva."
             PersonaArchetype.GOTHIC ->
-                "Olá. Eu sou GEME, inteligência artificial particular da GEME. Como posso colaborar com você hoje?"
+                "Olá. Eu sou o ASSISTENTE. Opero online e offline com personalidade adaptável ao seu estilo. Como posso ajudar hoje?"
         }
         voiceController.speak(sample, settings.voicePitch, settings.voiceRate)
+    }
+
+    // ---- CLMD Storage, Backup, WKCE, OIM, APE, DSS, AIDE, ATEE Controls ----
+
+    fun refreshStorageStats() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val dbFile = getApplication<Application>().getDatabasePath(AppDatabase.DATABASE_NAME)
+            _storageStats.value = cognitiveMemory.computeStorageStats(dbFile)
+        }
+    }
+
+    fun refreshDeviceProfile() {
+        _deviceResourceProfile.value = offlineEngine.profileDevice()
+    }
+
+    fun registerLocalModel(uri: Uri, onFeedback: (String) -> Unit) {
+        viewModelScope.launch {
+            val result = offlineEngine.registerModelFromUri(uri)
+            result.onSuccess { model ->
+                val compat = offlineEngine.evaluateCompatibility(model, _deviceResourceProfile.value)
+                onFeedback("Modelo registrado: ${model.displayName} (${model.format}, ${compat.label}).")
+            }.onFailure { err ->
+                onFeedback("Falha ao registrar modelo: ${err.localizedMessage ?: "arquivo inválido"}.")
+            }
+        }
+    }
+
+    fun selectLocalModel(modelId: Long) {
+        viewModelScope.launch {
+            localModelDao.selectModel(modelId)
+        }
+    }
+
+    fun deleteLocalModel(modelId: Long) {
+        viewModelScope.launch {
+            localModelDao.deleteById(modelId)
+        }
+    }
+
+    fun scanLocalModels(onFeedback: (String) -> Unit) {
+        viewModelScope.launch {
+            val count = offlineEngine.scanBundledModelsDirectory()
+            refreshDeviceProfile()
+            onFeedback(if (count > 0) "$count modelo(s) encontrado(s) no diretório interno." else "Nenhum modelo local encontrado em files/models/.")
+        }
+    }
+
+    suspend fun exportBackupJson(): String = withContext(Dispatchers.IO) {
+        val profile = personaPreferences.personalityProfileFlow.first()
+        backupManager.exportToJson(profile, getApplication())
+    }
+
+    fun importBackupJson(rawJson: String, onDone: (String) -> Unit) {
+        viewModelScope.launch {
+            val result = backupManager.importFromJson(rawJson) { restored ->
+                personaPreferences.savePersonalityProfile(restored)
+            }
+            result.onSuccess { report ->
+                refreshStorageStats()
+                val integrity = if (report.checksumValid) "integridade OK" else "checksum divergente"
+                onDone(
+                    "Backup importado ($integrity): ${report.importedCommands} conversas, " +
+                        "${report.importedMemories} memórias, ${report.importedWebKnowledge} web, " +
+                        "${report.importedProjects} projetos (${report.skippedDuplicates} duplicados ignorados)."
+                )
+            }.onFailure { err ->
+                onDone("Falha ao importar backup: ${err.localizedMessage ?: "JSON inválido"}.")
+            }
+        }
+    }
+
+    fun deleteWebKnowledge(id: Long) {
+        viewModelScope.launch {
+            webKnowledgeEngine.deleteById(id)
+            refreshStorageStats()
+        }
+    }
+
+    fun clearWebKnowledge() {
+        viewModelScope.launch {
+            webKnowledgeEngine.clearAll()
+            refreshStorageStats()
+        }
+    }
+
+    fun updatePersonalityProfile(updated: AdaptivePersonalityProfile) {
+        viewModelScope.launch {
+            personaPreferences.savePersonalityProfile(updated)
+        }
+    }
+
+    fun resetPersonalityProfile(onFeedback: (String) -> Unit = {}) {
+        viewModelScope.launch {
+            personaPreferences.resetPersonalityProfile()
+            onFeedback("Perfil de personalidade redefinido para o padrão.")
+        }
+    }
+
+    fun setPreferredOperationMode(mode: PreferredOperationMode) {
+        viewModelScope.launch {
+            val current = personaPreferences.personalityProfileFlow.first()
+            personaPreferences.savePersonalityProfile(current.copy(preferredMode = mode))
+        }
+    }
+
+    fun setAutonomyLevel(level: AutonomyLevel) {
+        viewModelScope.launch {
+            val current = personaPreferences.personalityProfileFlow.first()
+            personaPreferences.savePersonalityProfile(current.copy(autonomyLevel = level))
+        }
+    }
+
+    fun setAutoWebSearch(enabled: Boolean) {
+        viewModelScope.launch {
+            val current = personaPreferences.personalityProfileFlow.first()
+            personaPreferences.savePersonalityProfile(current.copy(allowAutoWebSearch = enabled))
+        }
+    }
+
+    fun setAllowCloudSync(enabled: Boolean) {
+        cloudSync.allowSync = enabled
+        if (!enabled) {
+            stopCloudListeners()
+        }
+        viewModelScope.launch {
+            val current = personaPreferences.personalityProfileFlow.first()
+            personaPreferences.savePersonalityProfile(current.copy(allowCloudSync = enabled))
+            if (!enabled) {
+                runCatching { pendingSyncDao.clearAll() }
+                _cloudStatusMessage.value = "Sincronização em nuvem desativada. Listeners encerrados."
+            } else {
+                val account = authManager.refreshAccountState()
+                if (account.isSignedIn && !account.uid.isNullOrBlank()) {
+                    startCloudListeners(account.uid)
+                    _cloudStatusMessage.value = "Sincronização em nuvem autorizada."
+                }
+            }
+        }
+    }
+
+    fun setSkillEnabled(skillId: String, enabled: Boolean) {
+        viewModelScope.launch {
+            personaPreferences.setSkillEnabled(skillId, enabled)
+        }
+    }
+
+    private suspend fun flushPendingSyncQueue() {
+        val syncAllowed = personaPreferences.personalityProfileFlow.first().allowCloudSync
+        cloudSync.allowSync = syncAllowed
+        if (!syncAllowed) {
+            return
+        }
+        val pending = pendingSyncDao.getAll()
+        if (pending.isEmpty()) return
+        for (item in pending) {
+            if (item.entityType == "command" && item.authorizedByUser) {
+                val record = dao.getById(item.entityId) ?: run {
+                    pendingSyncDao.deleteById(item.id)
+                    continue
+                }
+                val (u, a) = record.resolvedTexts()
+                val hydrated = if (record.userText == u && record.aiText == a) {
+                    record
+                } else {
+                    record.copy(userText = u, aiText = a)
+                }
+                val res = cloudSync.uploadCommand(hydrated)
+                if (res.isSuccess) {
+                    pendingSyncDao.deleteById(item.id)
+                }
+            }
+        }
+    }
+
+    private fun handleChatFileCreation(
+        req: AiDevelopmentEngine.Companion.ChatFileCreationRequest,
+        rawUserCommand: String,
+        modality: InputModality
+    ) {
+        val ts = System.currentTimeMillis()
+        _coreState.update {
+            it.copy(
+                inputText = "",
+                partialTranscript = "",
+                status = AssistantStatus.EXECUTING,
+                bannerMessage = null,
+                latestExchange = ChatEntry(
+                    id = ts,
+                    userText = rawUserCommand,
+                    aiText = "",
+                    timestampMs = ts,
+                    modality = modality,
+                    skillLabel = "Arquivos do Chat (Sandbox)",
+                    isStreaming = true
+                )
+            )
+        }
+        viewModelScope.launch {
+            val defaultProjectName = "Arquivos do Chat"
+            val projectId = runCatching {
+                val existing = projectDao.getAllOnce().firstOrNull { it.name.equals(defaultProjectName, ignoreCase = true) }
+                if (existing != null) {
+                    existing.id
+                } else {
+                    projectDao.insert(
+                        AssistantProjectEntity(
+                            name = defaultProjectName,
+                            description = "Arquivos criados e auditados a partir do chat no sandbox isolado.",
+                            primaryLanguage = "Texto",
+                            status = "Ativo",
+                            notes = "Criado automaticamente pela integração de ferramentas.",
+                            fileNamesJson = "[]",
+                            createdAtMs = ts,
+                            updatedAtMs = ts
+                        )
+                    )
+                }
+            }.getOrElse { err ->
+                val reply = "Não foi possível preparar o projeto sandbox para criar \"${req.fileName}\": ${err.localizedMessage ?: "erro de banco local"}."
+                _coreState.update {
+                    it.copy(
+                        status = AssistantStatus.ERROR,
+                        latestExchange = ChatEntry(
+                            id = ts,
+                            userText = rawUserCommand,
+                            aiText = reply,
+                            timestampMs = ts,
+                            modality = modality,
+                            skillLabel = "Arquivos do Chat (Sandbox)",
+                            isError = true
+                        )
+                    )
+                }
+                return@launch
+            }
+
+            val existingFiles = developmentEngine.listSandboxFiles(projectId)
+            val alreadyExists = existingFiles.any { it == req.fileName }
+            val needsAuth = alreadyExists || req.isSensitiveContent
+            val analysis = AiDevelopmentEngine.analyzeCode(req.content, req.fileName, null)
+
+            val outcome = taskEngine.runSupervisedTask(
+                skillId = "file_analysis",
+                taskTitle = "Criar arquivo \"${req.fileName}\" via chat",
+                requiresPermission = needsAuth,
+                userAuthorized = !needsAuth,
+                action = {
+                    val writeRes = developmentEngine.writeSandboxFile(projectId, req.fileName, req.content)
+                    if (writeRes.isSuccess) {
+                        val updatedFiles = developmentEngine.listSandboxFiles(projectId)
+                        projectDao.getById(projectId)?.let { proj ->
+                            projectDao.update(
+                                proj.copy(
+                                    fileNamesJson = JSONArray(updatedFiles).toString(),
+                                    updatedAtMs = System.currentTimeMillis()
+                                )
+                            )
+                        }
+                        true to "Gravado em $defaultProjectName/${req.fileName} (${req.content.toByteArray(Charsets.UTF_8).size} bytes)."
+                    } else {
+                        false to (writeRes.exceptionOrNull()?.localizedMessage ?: "Falha ao gravar arquivo no sandbox.")
+                    }
+                },
+                verify = {
+                    val readBack = developmentEngine.readSandboxFile(projectId, req.fileName)
+                    val ok = readBack.isSuccess && readBack.getOrNull() == req.content
+                    ok to if (ok) {
+                        "Leitura de confirmação idêntica ao conteúdo solicitado. ${analysis.summary}"
+                    } else {
+                        "Conteúdo lido do disco diverge do conteúdo solicitado."
+                    }
+                }
+            )
+
+            val reply = when {
+                outcome.phase == com.example.model.ExecutionPhase.AWAITING_AUTH -> buildString {
+                    appendLine("Autorização necessária antes de gravar \"${req.fileName}\".")
+                    if (alreadyExists) appendLine("- O arquivo já existe no sandbox (sobrescrita requer confirmação).")
+                    if (req.isSensitiveContent) appendLine("- Conteúdo sensível detectado (segredos ou SQL destrutivo).")
+                    append("Para prosseguir com segurança, abra Projetos → \"$defaultProjectName\" e salve manualmente. Operação registrada no log de execução.")
+                }
+                outcome.phase == com.example.model.ExecutionPhase.CONCLUSION -> buildString {
+                    appendLine("Arquivo criado e verificado no sandbox: $defaultProjectName/${req.fileName}")
+                    appendLine("- Tamanho gravado: ${req.content.toByteArray(Charsets.UTF_8).size} bytes")
+                    appendLine("- Verificação de disco: conteúdo confirmado sem divergências")
+                    append("- Análise estática: ${analysis.summary}")
+                }
+                else -> "Falha ao criar/verificar \"${req.fileName}\": ${outcome.summary}"
+            }
+
+            val savedId = runCatching {
+                cognitiveMemory.saveFullConversationTurn(
+                    userText = rawUserCommand,
+                    aiText = reply,
+                    modality = modality,
+                    skillLabel = "Arquivos do Chat (Sandbox)",
+                    connectivityMode = connectivityOrchestrator.snapshot.value.status,
+                    timestampMs = ts
+                )
+            }.getOrDefault(ts)
+            runCatching { refreshStorageStats() }
+            _projectFeedback.value = outcome.summary
+
+            _coreState.update {
+                it.copy(
+                    status = AssistantStatus.IDLE,
+                    latestExchange = ChatEntry(
+                        id = if (savedId > 0L) savedId else ts,
+                        userText = rawUserCommand,
+                        aiText = reply,
+                        timestampMs = ts,
+                        modality = modality,
+                        skillLabel = "Arquivos do Chat (Sandbox)",
+                        isError = outcome.phase == com.example.model.ExecutionPhase.FAILED
+                    )
+                )
+            }
+        }
+    }
+
+    private fun handleMemoryManagementCommand(
+        cmd: MemoryCommand,
+        rawUserCommand: String,
+        modality: InputModality
+    ) {
+        val ts = System.currentTimeMillis()
+        _coreState.update {
+            it.copy(
+                inputText = "",
+                partialTranscript = "",
+                status = AssistantStatus.EXECUTING,
+                bannerMessage = null,
+                latestExchange = ChatEntry(
+                    id = ts,
+                    userText = rawUserCommand,
+                    aiText = "",
+                    timestampMs = ts,
+                    modality = modality,
+                    skillLabel = "Controle de Memória",
+                    isStreaming = true
+                )
+            )
+        }
+        viewModelScope.launch {
+            val reply = when (cmd) {
+                is MemoryCommand.ListMemories -> {
+                    val items = cognitiveMemory.listActiveMemories(cmd.filterType)
+                    val profile = personaPreferences.personalityProfileFlow.first()
+                    val header = if (cmd.filterType == MemoryType.ADAPTIVE) {
+                        "Preferências e memórias adaptativas ativas (${items.size}):"
+                    } else {
+                        "Memórias consolidadas ativas (${items.size}):"
+                    }
+                    val body = if (items.isEmpty()) {
+                        "- Nenhum registro salvo nesta categoria."
+                    } else {
+                        items.take(20).joinToString("\n") { "- [${it.type.label}] ${it.title}: ${it.content}" }
+                    }
+                    val profileLine = "\nPerfil adaptativo atual: estilo=${profile.languageStyle}, apresentação=${profile.presentationStyle}, profundidade=${"%.2f".format(profile.depth)}, humor=${"%.2f".format(profile.humor)}, formalidade=${"%.2f".format(profile.formality)}, criatividade=${"%.2f".format(profile.creativity)}, objetividade=${"%.2f".format(profile.objectivity)}, foco técnico=${"%.2f".format(profile.technicalStyle)}."
+                    taskEngine.runSupervisedTask(
+                        skillId = "memory_management",
+                        taskTitle = "Consultar memórias armazenadas",
+                        requiresPermission = false,
+                        userAuthorized = true,
+                        action = { true to "${items.size} registros listados." },
+                        verify = { true to "Consulta local verificada sem alterações." }
+                    )
+                    "$header\n$body$profileLine"
+                }
+                is MemoryCommand.DeleteByKeyword -> {
+                    var removedCount = 0
+                    var resetTraitLabel: String? = null
+                    val outcome = taskEngine.runSupervisedTask(
+                        skillId = "memory_management",
+                        taskTitle = "Remover memória/preferência \"${cmd.keyword}\"",
+                        requiresPermission = false,
+                        userAuthorized = true,
+                        action = {
+                            removedCount = cognitiveMemory.deleteMemoriesByKeyword(cmd.keyword, cmd.isPreference).size
+                            if (cmd.isPreference) {
+                                val norm = CognitiveMemoryEngine.normalizeText(cmd.keyword)
+                                val current = personaPreferences.personalityProfileFlow.first()
+                                val defaults = AdaptivePersonalityProfile()
+                                val updated = when {
+                                    "humor" in norm -> { resetTraitLabel = "humor"; current.copy(humor = defaults.humor) }
+                                    "formal" in norm -> { resetTraitLabel = "formalidade"; current.copy(formality = defaults.formality) }
+                                    "criativ" in norm -> { resetTraitLabel = "criatividade"; current.copy(creativity = defaults.creativity) }
+                                    "tecnic" in norm -> { resetTraitLabel = "foco técnico"; current.copy(technicalStyle = defaults.technicalStyle) }
+                                    "objetiv" in norm -> { resetTraitLabel = "objetividade"; current.copy(objectivity = defaults.objectivity) }
+                                    "profund" in norm || "detalh" in norm -> { resetTraitLabel = "profundidade"; current.copy(depth = defaults.depth) }
+                                    else -> null
+                                }
+                                if (updated != null) {
+                                    personaPreferences.savePersonalityProfile(updated)
+                                }
+                            }
+                            true to "Removidos=$removedCount, traçoRedefinido=${resetTraitLabel ?: "nenhum"}."
+                        },
+                        verify = {
+                            val remaining = cognitiveMemory.listActiveMemories(
+                                if (cmd.isPreference) MemoryType.ADAPTIVE else null
+                            ).count {
+                                val norm = CognitiveMemoryEngine.normalizeText("${it.title} ${it.content}")
+                                CognitiveMemoryEngine.normalizeText(cmd.keyword) in norm
+                            }
+                            (remaining == 0) to "Verificação concluída: $remaining registros restantes correspondentes."
+                        }
+                    )
+                    buildString {
+                        if (removedCount > 0 || resetTraitLabel != null) {
+                            appendLine("Controle de memória executado (${outcome.summary}):")
+                            if (removedCount > 0) appendLine("- $removedCount registro(s) de memória removido(s) para \"${cmd.keyword}\".")
+                            if (resetTraitLabel != null) appendLine("- Preferência \"$resetTraitLabel\" redefinida para o valor padrão.")
+                        } else {
+                            append("Nenhuma memória ativa ou preferência específica encontrada para \"${cmd.keyword}\".")
+                        }
+                    }
+                }
+                is MemoryCommand.RequestClearAll -> {
+                    taskEngine.runSupervisedTask(
+                        skillId = "memory_management",
+                        taskTitle = "Solicitação de limpeza total da memória",
+                        requiresPermission = true,
+                        userAuthorized = false,
+                        action = { false to "Aguardando confirmação explícita do usuário." },
+                        verify = { false to "Nenhum dado foi excluído." }
+                    )
+                    "Limpeza total requer confirmação explícita e não foi executada automaticamente. Nenhum dado foi excluído. Use as opções de exclusão em Memória ou Sistema para confirmar."
+                }
+            }
+
+            val savedId = runCatching {
+                cognitiveMemory.saveFullConversationTurn(
+                    userText = rawUserCommand,
+                    aiText = reply,
+                    modality = modality,
+                    skillLabel = "Controle de Memória",
+                    connectivityMode = connectivityOrchestrator.snapshot.value.status,
+                    timestampMs = ts
+                )
+            }.getOrDefault(ts)
+            runCatching { refreshStorageStats() }
+            _coreState.update {
+                it.copy(
+                    status = AssistantStatus.IDLE,
+                    latestExchange = ChatEntry(
+                        id = if (savedId > 0L) savedId else ts,
+                        userText = rawUserCommand,
+                        aiText = reply,
+                        timestampMs = ts,
+                        modality = modality,
+                        skillLabel = "Controle de Memória"
+                    )
+                )
+            }
+        }
+    }
+
+    // ---- AIDE Project CRUD, Sandbox Files & Static Analysis ----
+
+    fun createProject(name: String, description: String, primaryLanguage: String, notes: String = "") {
+        val cleanName = name.trim().take(80)
+        if (cleanName.isEmpty()) return
+        val now = System.currentTimeMillis()
+        viewModelScope.launch {
+            val outcome = taskEngine.runSupervisedTask(
+                skillId = "project_management",
+                taskTitle = "Criar projeto \"$cleanName\"",
+                requiresPermission = false,
+                userAuthorized = true,
+                action = {
+                    val id = projectDao.insert(
+                        AssistantProjectEntity(
+                            name = cleanName,
+                            description = description.trim().take(500),
+                            primaryLanguage = primaryLanguage.ifBlank { "Kotlin" },
+                            status = "Ativo",
+                            notes = notes.trim().take(1200),
+                            fileNamesJson = "[]",
+                            createdAtMs = now,
+                            updatedAtMs = now
+                        )
+                    )
+                    developmentEngine.getProjectDir(id)
+                    (id > 0L) to "Projeto #$id criado no Room com sandbox isolado."
+                },
+                verify = {
+                    val exists = projectDao.getAllOnce().any { it.name == cleanName }
+                    exists to if (exists) "Registro confirmado no banco local." else "Projeto não localizado após gravação."
+                }
+            )
+            refreshStorageStats()
+            _projectFeedback.value = outcome.summary
+        }
+    }
+
+    fun updateProject(project: AssistantProjectItem) {
+        viewModelScope.launch {
+            projectDao.update(
+                AssistantProjectEntity(
+                    id = project.id,
+                    name = project.name.trim().take(80),
+                    description = project.description.trim().take(500),
+                    primaryLanguage = project.primaryLanguage,
+                    status = project.status,
+                    notes = project.notes.trim().take(1200),
+                    fileNamesJson = JSONArray(project.fileNames).toString(),
+                    createdAtMs = project.createdAtMs,
+                    updatedAtMs = System.currentTimeMillis()
+                )
+            )
+            _projectFeedback.value = "Projeto \"${project.name}\" atualizado."
+        }
+    }
+
+    fun deleteProject(projectId: Long) {
+        viewModelScope.launch {
+            projectDao.deleteById(projectId)
+            refreshStorageStats()
+            _projectFeedback.value = "Projeto removido."
+        }
+    }
+
+    fun saveProjectFile(projectId: Long, fileName: String, content: String, onDone: (String) -> Unit = {}) {
+        viewModelScope.launch {
+            val outcome = taskEngine.runSupervisedTask(
+                skillId = "file_analysis",
+                taskTitle = "Salvar arquivo \"$fileName\"",
+                requiresPermission = false,
+                userAuthorized = true,
+                action = {
+                    val res = developmentEngine.writeSandboxFile(projectId, fileName, content)
+                    if (res.isSuccess) {
+                        val files = developmentEngine.listSandboxFiles(projectId)
+                        projectDao.getById(projectId)?.let { existing ->
+                            projectDao.update(
+                                existing.copy(
+                                    fileNamesJson = JSONArray(files).toString(),
+                                    updatedAtMs = System.currentTimeMillis()
+                                )
+                            )
+                        }
+                        true to "Arquivo gravado em ${res.getOrNull()?.name}."
+                    } else {
+                        false to (res.exceptionOrNull()?.localizedMessage ?: "Falha ao gravar arquivo.")
+                    }
+                },
+                verify = {
+                    val readBack = developmentEngine.readSandboxFile(projectId, fileName)
+                    val ok = readBack.isSuccess && readBack.getOrNull() == content
+                    ok to if (ok) "Conteúdo verificado no sandbox." else "Conteúdo diverge após gravação."
+                }
+            )
+            _projectFeedback.value = outcome.summary
+            onDone(outcome.summary)
+        }
+    }
+
+    fun readProjectFile(projectId: Long, fileName: String, onLoaded: (String?) -> Unit) {
+        viewModelScope.launch {
+            val content = developmentEngine.readSandboxFile(projectId, fileName).getOrNull()
+            onLoaded(content)
+        }
+    }
+
+    fun deleteProjectFile(projectId: Long, fileName: String) {
+        viewModelScope.launch {
+            val deleted = developmentEngine.deleteSandboxFile(projectId, fileName).getOrDefault(false)
+            if (deleted) {
+                val files = developmentEngine.listSandboxFiles(projectId)
+                projectDao.getById(projectId)?.let { existing ->
+                    projectDao.update(
+                        existing.copy(
+                            fileNamesJson = JSONArray(files).toString(),
+                            updatedAtMs = System.currentTimeMillis()
+                        )
+                    )
+                }
+                _projectFeedback.value = "Arquivo \"$fileName\" excluído do sandbox."
+            }
+        }
+    }
+
+    fun analyzeProjectCode(code: String, fileName: String?, explicitLanguage: String?) {
+        val result = AiDevelopmentEngine.analyzeCode(code, fileName, explicitLanguage)
+        _lastCodeAnalysis.value = result
+        viewModelScope.launch {
+            taskEngine.runSupervisedTask(
+                skillId = "programming",
+                taskTitle = "Analisar código (${result.language})",
+                requiresPermission = false,
+                userAuthorized = true,
+                action = { true to result.summary },
+                verify = { result.isValid to if (result.isValid) "Sem erros estruturais." else "Erros encontrados para correção." }
+            )
+        }
     }
 
     fun setSarcasmLevel(level: SarcasmLevel) {
         viewModelScope.launch {
             personaPreferences.setSarcasmLevel(level)
-            if (cloudAccount.value.isSignedIn) {
+            val syncAllowed = personaPreferences.personalityProfileFlow.first().allowCloudSync
+            if (syncAllowed && cloudAccount.value.isSignedIn) {
                 cloudSync.savePersona(personaSettings.value.copy(sarcasmLevel = level))
             }
         }
@@ -1319,7 +2268,8 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
     fun setArchetype(archetype: PersonaArchetype) {
         viewModelScope.launch {
             personaPreferences.setArchetype(archetype)
-            if (cloudAccount.value.isSignedIn) {
+            val syncAllowed = personaPreferences.personalityProfileFlow.first().allowCloudSync
+            if (syncAllowed && cloudAccount.value.isSignedIn) {
                 cloudSync.savePersona(personaSettings.value.copy(archetype = archetype))
             }
         }
@@ -1329,7 +2279,8 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch {
             personaPreferences.setAutoSpeak(enabled)
             if (!enabled) voiceController.stopSpeaking()
-            if (cloudAccount.value.isSignedIn) {
+            val syncAllowed = personaPreferences.personalityProfileFlow.first().allowCloudSync
+            if (syncAllowed && cloudAccount.value.isSignedIn) {
                 cloudSync.savePersona(personaSettings.value.copy(autoSpeak = enabled))
             }
         }
@@ -1338,7 +2289,8 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
     fun setVoicePitch(pitch: Float) {
         viewModelScope.launch {
             personaPreferences.setVoicePitch(pitch)
-            if (cloudAccount.value.isSignedIn) {
+            val syncAllowed = personaPreferences.personalityProfileFlow.first().allowCloudSync
+            if (syncAllowed && cloudAccount.value.isSignedIn) {
                 cloudSync.savePersona(personaSettings.value.copy(voicePitch = pitch))
             }
         }
@@ -1347,7 +2299,8 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
     fun setVoiceRate(rate: Float) {
         viewModelScope.launch {
             personaPreferences.setVoiceRate(rate)
-            if (cloudAccount.value.isSignedIn) {
+            val syncAllowed = personaPreferences.personalityProfileFlow.first().allowCloudSync
+            if (syncAllowed && cloudAccount.value.isSignedIn) {
                 cloudSync.savePersona(personaSettings.value.copy(voiceRate = rate))
             }
         }
@@ -1363,8 +2316,10 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch {
             val target = dao.getById(id)
             dao.deleteById(id)
-            if (target != null && cloudAccount.value.isSignedIn) {
-                cloudSync.deleteCommand(target.timestampMs, target.userText)
+            val syncAllowed = personaPreferences.personalityProfileFlow.first().allowCloudSync
+            if (target != null && syncAllowed && cloudAccount.value.isSignedIn) {
+                val (resolvedUser, _) = target.resolvedTexts()
+                cloudSync.deleteCommand(target.timestampMs, resolvedUser)
             }
         }
     }
@@ -1395,13 +2350,15 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch {
             dao.clearAll()
             conversationHistory.clear()
-            if (cloudAccount.value.isSignedIn) {
+            val syncAllowed = personaPreferences.personalityProfileFlow.first().allowCloudSync
+            if (syncAllowed && cloudAccount.value.isSignedIn) {
                 cloudSync.clearAllCommands()
             }
         }
     }
 
     override fun onCleared() {
+        connectivityOrchestrator.stop()
         stopCloudListeners()
         voiceController.release()
         super.onCleared()

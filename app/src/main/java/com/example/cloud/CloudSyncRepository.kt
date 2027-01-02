@@ -21,6 +21,7 @@ import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
 import java.security.MessageDigest
@@ -55,12 +56,30 @@ data class CloudPersonaConfig(
 
 class CloudSyncRepository(private val appContext: Context) {
 
+    /**
+     * Defense-in-depth authorization flag. Must be explicitly enabled by the user
+     * (`allowCloudSync = true`) before any Firestore listener or transmission runs.
+     */
+    @Volatile
+    var allowSync: Boolean = false
+
     private val db: FirebaseFirestore by lazy {
         val dbId = appContext.getString(R.string.firestore_database_id)
         FirebaseFirestore.getInstance(dbId)
     }
 
+    private fun requireSyncAuthorized(): Result<Unit> {
+        return if (allowSync) {
+            Result.success(Unit)
+        } else {
+            Result.failure(IllegalStateException("Sincronização em nuvem desativada por privacidade."))
+        }
+    }
+
     private fun requireUserId(): String {
+        if (!allowSync) {
+            throw IllegalStateException("Sincronização em nuvem desativada por privacidade.")
+        }
         val uid = runCatching { Firebase.auth.currentUser?.uid }.getOrNull()
         if (uid.isNullOrBlank()) {
             throw IllegalStateException("Nenhuma conta Google vinculada para sincronização.")
@@ -82,6 +101,10 @@ class CloudSyncRepository(private val appContext: Context) {
         db.collection("users").document(userId).collection("settings").document("persona")
 
     fun observeCommands(userId: String): Flow<List<CommandRecordEntity>> {
+        if (!allowSync) {
+            Log.d(TAG, "Blocked observeCommands: allowSync is false")
+            return emptyFlow()
+        }
         val path = "users/$userId/commands"
         return commandsCollection(userId)
             .orderBy("timestampMs", Query.Direction.DESCENDING)
@@ -114,6 +137,10 @@ class CloudSyncRepository(private val appContext: Context) {
     }
 
     fun observePersona(userId: String): Flow<PersonaSettings?> {
+        if (!allowSync) {
+            Log.d(TAG, "Blocked observePersona: allowSync is false")
+            return emptyFlow()
+        }
         val path = "users/$userId/settings/persona"
         return personaDoc(userId)
             .snapshots()
@@ -144,6 +171,7 @@ class CloudSyncRepository(private val appContext: Context) {
     }
 
     suspend fun uploadCommand(record: CommandRecordEntity): Result<Unit> {
+        requireSyncAuthorized().onFailure { return Result.failure(it) }
         val userId = runCatching { requireUserId() }.getOrElse { return Result.failure(it) }
         val docId = deterministicCommandId(record.timestampMs, record.userText)
         val path = "users/$userId/commands/$docId"
@@ -195,6 +223,7 @@ class CloudSyncRepository(private val appContext: Context) {
     }
 
     suspend fun deleteCommand(timestampMs: Long, userText: String): Result<Unit> {
+        requireSyncAuthorized().onFailure { return Result.failure(it) }
         val userId = runCatching { requireUserId() }.getOrElse { return Result.failure(it) }
         val docId = deterministicCommandId(timestampMs, userText)
         val path = "users/$userId/commands/$docId"
@@ -210,6 +239,7 @@ class CloudSyncRepository(private val appContext: Context) {
     }
 
     suspend fun clearAllCommands(): Result<Unit> {
+        requireSyncAuthorized().onFailure { return Result.failure(it) }
         val userId = runCatching { requireUserId() }.getOrElse { return Result.failure(it) }
         val path = "users/$userId/commands"
         return try {
@@ -230,6 +260,7 @@ class CloudSyncRepository(private val appContext: Context) {
     }
 
     suspend fun savePersona(settings: PersonaSettings): Result<Unit> {
+        requireSyncAuthorized().onFailure { return Result.failure(it) }
         val userId = runCatching { requireUserId() }.getOrElse { return Result.failure(it) }
         val path = "users/$userId/settings/persona"
         return try {
@@ -253,6 +284,7 @@ class CloudSyncRepository(private val appContext: Context) {
     }
 
     suspend fun pushLocalRecords(records: List<CommandRecordEntity>): Result<Int> {
+        requireSyncAuthorized().onFailure { return Result.failure(it) }
         val userId = runCatching { requireUserId() }.getOrElse { return Result.failure(it) }
         var uploaded = 0
         return try {

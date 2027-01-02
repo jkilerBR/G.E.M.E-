@@ -1,6 +1,6 @@
 {
-  "name": "GEME",
-  "description": "Sistema de Inteligência Artificial Evolutiva 2.0 da GEME com holograma digital, memória persistente e evolução controlada de skills.",
+  "name": "ASSISTENTE",
+  "description": "Assistente pessoal de IA híbrida (v2.0) com memória cognitiva hierárquica, personalidade adaptativa, operação online/offline, acesso à internet e ferramentas de execução.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

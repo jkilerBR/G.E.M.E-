@@ -128,7 +128,7 @@ fun MaintenanceSection(
                         ) {
                             Icon(Icons.Rounded.AutoFixHigh, contentDescription = null, tint = accent, modifier = Modifier.size(19.dp))
                             Text(
-                                text = "Proposta Visual da GEME",
+                                text = "Proposta Visual do ASSISTENTE",
                                 style = MaterialTheme.typography.titleMedium,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
@@ -211,7 +211,7 @@ fun MaintenanceSection(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Permitir auto-ajustes pela GEME",
+                                text = "Permitir auto-ajustes pelo ASSISTENTE",
                                 style = MaterialTheme.typography.labelLarge,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
@@ -504,7 +504,7 @@ fun MaintenanceSection(
         // Honest Android / Play Policy Transparency Footer
         item {
             Text(
-                text = "Transparência: a GEME pode ajustar dinamicamente sua interface (cores, escala, densidade e efeitos), validar configurações, limpar cache temporário e verificar atualizações no GitHub com reversão. Por segurança do Android e política da Play Store, ela não recompila nem baixa código executável (APK/DEX) em segundo plano.",
+                text = "Transparência: o ASSISTENTE pode ajustar dinamicamente sua interface (cores, escala, densidade e efeitos), validar configurações, limpar cache temporário e verificar atualizações no GitHub com reversão. Por segurança do Android e política da Play Store, ele não recompila nem baixa código executável (APK/DEX) em segundo plano.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(vertical = 6.dp)

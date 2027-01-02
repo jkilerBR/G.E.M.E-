@@ -139,9 +139,9 @@ class GemeSkillsEngine(private val context: Context) {
         ),
         SkillDefinition(
             id = "identity_intro",
-            title = "Identidade GEME",
-            description = "Apresenta a arquitetura e diretrizes institucionais.",
-            exampleCommand = "Quem é você e quem te criou?",
+            title = "Identidade ASSISTENTE",
+            description = "Apresenta a arquitetura híbrida e diretrizes do assistente.",
+            exampleCommand = "Quem é você e como funciona?",
             category = SkillCategory.PERSONA,
             code = "",
             version = "2.0"
@@ -318,7 +318,7 @@ class GemeSkillsEngine(private val context: Context) {
                 val seconds = parseDurationSeconds(normalized) ?: 300
                 val intent = Intent(AlarmClock.ACTION_SET_TIMER).apply {
                     putExtra(AlarmClock.EXTRA_LENGTH, seconds)
-                    putExtra(AlarmClock.EXTRA_MESSAGE, "Timer GEME")
+                    putExtra(AlarmClock.EXTRA_MESSAGE, "Timer ASSISTENTE")
                     putExtra(AlarmClock.EXTRA_SKIP_UI, false)
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
@@ -346,7 +346,7 @@ class GemeSkillsEngine(private val context: Context) {
                     Intent(AlarmClock.ACTION_SET_ALARM).apply {
                         putExtra(AlarmClock.EXTRA_HOUR, alarmTime.first)
                         putExtra(AlarmClock.EXTRA_MINUTES, alarmTime.second)
-                        putExtra(AlarmClock.EXTRA_MESSAGE, "Alarme GEME")
+                        putExtra(AlarmClock.EXTRA_MESSAGE, "Alarme ASSISTENTE")
                         putExtra(AlarmClock.EXTRA_SKIP_UI, false)
                         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     }
@@ -427,8 +427,8 @@ class GemeSkillsEngine(private val context: Context) {
                 normalized.contains("se apresent") || normalized.contains("qual o seu nome") -> {
                 SkillExecutionResult(
                     skillCode = "SK-ID",
-                    title = "Identidade GEME",
-                    detail = "Apresentação institucional v2.0 ativada.",
+                    title = "Identidade ASSISTENTE",
+                    detail = "Apresentação da arquitetura híbrida v2.0 ativada.",
                     succeeded = true
                 )
             }

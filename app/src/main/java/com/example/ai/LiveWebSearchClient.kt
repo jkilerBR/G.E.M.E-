@@ -21,7 +21,7 @@ private const val TAG = "LiveWebSearchClient"
 private const val CONNECT_TIMEOUT_MS = 7_000
 private const val READ_TIMEOUT_MS = 9_000
 private const val MAX_RESPONSE_BYTES = 256 * 1024
-private const val USER_AGENT = "GEME-Android/2.0 (Assistente Particular)"
+private const val USER_AGENT = "ASSISTENTE-Android/2.0 (IA Pessoal Híbrida)"
 
 data class ToolExecutionOutcome(
     val jsonPayload: JSONObject,

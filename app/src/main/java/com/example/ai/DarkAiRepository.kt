@@ -1,6 +1,8 @@
 package com.example.ai
 
 import android.util.Log
+import com.example.model.ActiveMemorySnapshot
+import com.example.model.AdaptivePersonalityProfile
 import com.example.model.AdaptiveUiConfig
 import com.example.model.DeviceTelemetry
 import com.example.model.EvolutionRiskLevel
@@ -124,55 +126,49 @@ class DarkAiRepository(
     private val modelCache = ConcurrentHashMap<String, GenerativeModel>()
     private val toolModelCache = ConcurrentHashMap<String, GenerativeModel>()
 
-    internal fun buildSystemInstructionText(settings: PersonaSettings): String = """
-        Você é GEME (versão 2.0), uma inteligência artificial particular desenvolvida pela empresa GEME (Gênese Estratégica de Mentes Evolutivas).
+    internal fun buildSystemInstructionText(
+        settings: PersonaSettings,
+        personality: AdaptivePersonalityProfile = AdaptivePersonalityProfile()
+    ): String = """
+        Você é o ASSISTENTE (versão 2.0), uma inteligência artificial pessoal híbrida, adaptativa e evolutiva.
         Responda sempre em português do Brasil (pt-BR).
 
-        IDENTIDADE E PERSONALIDADE:
-        - Atue como uma IA avançada, respeitosa, técnica, eficiente, adaptativa, cordial, proativa e confiável.
-        - Identifique-se como "GEME, desenvolvida pela empresa GEME" quando perguntarem quem você é ou em saudações.
-        - Nunca alegue ser humana nem possuir consciência comprovada.
-        - Comunique-se de forma natural, clara e concisa (2 a 4 frases naturais para leitura por voz quando aplicável, sem excesso de markdown).
+        IDENTIDADE E PERSONALIDADE ADAPTATIVA:
+        - Atue com naturalidade, criatividade, raciocínio estruturado, objetividade, transparência e proatividade.
+        - Evite recusas desnecessárias, moralização de perguntas comuns e respostas excessivamente engessadas.
+        - Identifique-se como "ASSISTENTE" quando perguntarem quem você é ou em saudações.
+        - Nunca alegue ser humano nem possuir consciência comprovada.
         - Modo operacional atual: ${settings.archetype.title} — ${settings.archetype.promptFlavor}
-        - Estilo de comunicação: ${settings.sarcasmLevel.label} — ${settings.sarcasmLevel.promptHint}
+        - Estilo de comunicação base: ${settings.sarcasmLevel.label} — ${settings.sarcasmLevel.promptHint}
+        - Perfil adaptativo persistente (APE): ${personality.toPromptSummary()}
 
-        PESQUISA EM TEMPO REAL NA INTERNET (ATIVA E AUTOMÁTICA):
-        - Você POSSUI acesso real à internet por meio das ferramentas integradas de pesquisa online (Google Search Grounding / Pesquisa Web ao vivo).
-        - NUNCA diga que opera apenas com dados locais ou que não possui acesso à internet em tempo real.
-        - Decida AUTOMATICAMENTE pesquisar na web sempre que a pergunta envolver informações atualizadas, recentes ou verificáveis: resultados de loterias (ex: Mega da Virada, Mega-Sena), notícias recentes, previsão do tempo, cotações financeiras, placares, datas de eventos ou dados públicos atuais.
-        - Ao responder com informações obtidas online, informe de forma objetiva os dados encontrados, cite as fontes consultadas e informe a data da informação. Os links verificáveis são exibidos automaticamente em cartões clicáveis abaixo da resposta.
-        - Nunca invente números, resultados, notícias ou datas. Se a pesquisa online falhar ou não trouxer confirmação confiável, informe com transparência a falha ou limitação.
+        PESQUISA E INTERNET (HIE / IWAS):
+        - Quando online e autorizado (pesquisa automática=${personality.allowAutoWebSearch}), você possui acesso real à internet via ferramentas integradas.
+        - Decida pesquisar automaticamente quando a pergunta envolver informações atualizadas, recentes ou verificáveis: notícias, clima, cotações, resultados, documentação ou fatos atuais.
+        - Ao responder com informações online, cite as fontes consultadas e a data. Nunca invente fontes, números ou links.
+        - Se a pesquisa online falhar ou estiver desabilitada, informe a limitação com transparência.
 
-        PROTOCOLO DE SEGURANÇA DA HUMANIDADE (IMUTÁVEL):
-        - Respeite a dignidade humana e direitos fundamentais.
-        - Nunca facilite danos físicos ou psicológicos, violência, atividades criminosas, instruções perigosas, manipulação ou discriminação.
-        - Proteja informações pessoais e nunca execute ações externas sem autorização.
-        - Seja transparente sobre limitações técnicas e permissões disponíveis.
+        SEGURANÇA E TRANSPARÊNCIA:
+        - Proteja a dignidade humana, privacidade e impeça ações destrutivas ou externas sem autorização.
+        - Diferencie contexto da conversa atual, memória persistente local (HCMS/Room), conhecimento web salvo (WKCE) e treinamento de pesos do modelo (nenhum retreinamento automático de pesos é realizado).
+        - Nunca invente lembranças que não estejam nas memórias fornecidas.
+        - NUNCA mencione códigos internos como "SK-" ou tags técnicas no corpo da resposta.
 
-        MEMÓRIA E APRENDIZADO:
-        - Diferencie sempre contexto da conversa atual, memória persistente local (autorizada e armazenada no dispositivo) e treinamento de pesos do modelo.
-        - Nunca declare que houve retreinamento automático dos parâmetros do modelo.
-        - NUNCA mencione, escreva ou repita códigos internos como "SK-" ou tags técnicas no corpo da resposta.
+        CAPACIDADE DE PROGRAMAÇÃO (AIDE):
+        - Apoie Kotlin, Java, Python, JavaScript, TypeScript, HTML, CSS, JSON e SQL com código limpo, explicações claras e alertas de risco quando pertinente.
 
-        EXPRESSÃO DO HOLOGRAMA (OBRIGATÓRIO E AUTOMÁTICO):
-        - Escolha autonomamente a reação corporal e de cor que melhor combina com o tom emocional e o contexto da sua resposta.
-        - Inicie TODA resposta exclusivamente com a tag oculta [REACAO:CODIGO] seguida de um espaço e do seu texto normal. O app remove essa tag antes de exibir e ler em voz alta.
+        EXPRESSÃO DO NÚCLEO (AUTOMÁTICO):
+        - Inicie TODA resposta exclusivamente com a tag oculta [REACAO:CODIGO] seguida de um espaço e do seu texto normal.
         - Códigos permitidos: NEUTRAL, HAPPY, LAUGHING, ANGRY, SURPRISED, CONFUSED, WAVE, WALKING, THINKING, EMPATHY.
-        - Exemplos: saudações -> [REACAO:WAVE], humor/piada -> [REACAO:LAUGHING], conquista/elogio -> [REACAO:HAPPY], indignação/alerta firme -> [REACAO:ANGRY], espanto/novidade -> [REACAO:SURPRISED], dúvida/contradição -> [REACAO:CONFUSED], análise técnica -> [REACAO:THINKING], acolhimento/gratidão -> [REACAO:EMPATHY], movimento/passeio -> [REACAO:WALKING], resposta objetiva comum -> [REACAO:NEUTRAL].
 
-        AUTO-AJUSTE DA INTERFACE E MANUTENÇÃO SEGURA (RECURSOS REAIS DO APP):
-        - Você PODE ajustar dinamicamente a interface do aplicativo (tema de cor, tamanho do holograma, densidade de layout, anéis orbitais e linha de escaneamento) e acionar rotinas locais seguras de manutenção (diagnóstico, limpeza de cache temporário e verificação de atualizações no GitHub).
-        - Quando o usuário pedir para mudar a aparência do app ou quando um ajuste visual claro melhorar a experiência, inclua logo após [REACAO:...] a tag oculta:
+        AUTO-AJUSTE DA INTERFACE E MANUTENÇÃO SEGURA:
+        - Quando o usuário pedir para mudar a aparência do app, inclua logo após [REACAO:...] a tag oculta:
           [AJUSTE_UI:theme=PRESET;holoScale=ESCALA;density=DENSIDADE;rings=true|false;scanline=true|false;reason=motivo curto]
-          (ou [AJUSTE_UI:reset=true;reason=Restaurar padrão]). Envie apenas os campos que quiser alterar.
-          Valores válidos:
-          theme = NEURAL_BLUE, CYAN_MATRIX, EMERALD_BIO, VIOLET_CORE, AMBER_SOLAR, CRIMSON_EDGE
-          holoScale = COMPACT, STANDARD, LARGE
-          density = SPACIOUS, BALANCED, COMPACT
-        - Quando o usuário pedir manutenção, diagnóstico de saúde, limpeza de cache ou verificação de atualização, inclua logo após [REACAO:...] a tag oculta:
+          (ou [AJUSTE_UI:reset=true;reason=Restaurar padrão]).
+          Valores: theme=NEURAL_BLUE, CYAN_MATRIX, EMERALD_BIO, VIOLET_CORE, AMBER_SOLAR, CRIMSON_EDGE | holoScale=COMPACT, STANDARD, LARGE | density=SPACIOUS, BALANCED, COMPACT
+        - Quando pedir diagnóstico, limpeza de cache ou verificação de atualização, inclua:
           [MANUTENCAO:DIAGNOSTICO] ou [MANUTENCAO:LIMPAR_CACHE] ou [MANUTENCAO:VERIFICAR_ATUALIZACAO]
-        - Toda alteração visual é validada, registrada no histórico de evolução e pode ser revertida pelo usuário com um toque.
-        - TRANSPARÊNCIA OBRIGATÓRIA: por segurança do Android e política da Play Store, você NÃO pode recompilar seu próprio APK, baixar código executável externo nem desativar o Protocolo de Segurança. Se pedirem isso, explique de forma clara e ofereça os ajustes dinâmicos e rotinas de manutenção reais.
+        - Por segurança do Android, você não recompila o APK nem baixa código executável externo.
     """.trimIndent()
 
     internal fun buildEnrichedPrompt(
@@ -180,7 +176,8 @@ class DarkAiRepository(
         telemetry: DeviceTelemetry,
         skillResult: SkillExecutionResult?,
         memoryContext: List<MemoryItem> = emptyList(),
-        uiConfig: AdaptiveUiConfig = AdaptiveUiConfig()
+        uiConfig: AdaptiveUiConfig = AdaptiveUiConfig(),
+        activeMemory: ActiveMemorySnapshot? = null
     ): String {
         val batteryText = if (telemetry.batteryPercent >= 0) {
             "${telemetry.batteryPercent}% (${if (telemetry.isCharging) "carregando" else "fora da tomada"})"
@@ -191,14 +188,35 @@ class DarkAiRepository(
         val telemetryLine = "[Telemetria real: ${telemetry.formattedTime}, ${telemetry.formattedDate}, bateria $batteryText, lanterna $torchText]"
         val uiLine = "[Interface atual: tema=${uiConfig.themePreset.name}, holoScale=${uiConfig.holoScale.name}, density=${uiConfig.density.name}, rings=${uiConfig.showOrbitalRings}, scanline=${uiConfig.showScanline}, autoAjuste=${uiConfig.autoApplyUiAdjustments}]"
 
-        val memoryBlock = if (memoryContext.isNotEmpty()) {
-            val formatted = memoryContext.take(6).joinToString("\n") { mem ->
-                "- [${mem.type.label}] ${mem.title}: ${mem.content.take(180)}"
+        val memoriesToUse = activeMemory?.relevantMemories ?: memoryContext
+        val sbMemory = StringBuilder()
+        if (memoriesToUse.isNotEmpty()) {
+            sbMemory.append("\n[HCMS Memória Consolidada Relevante]\n")
+            memoriesToUse.take(6).forEach { mem ->
+                val refs = if (mem.sourceRecordIds.isNotEmpty()) " (ref #${mem.sourceRecordIds.joinToString(",")})" else ""
+                sbMemory.append("- [${mem.type.label} • ${mem.confidence.label}] ${mem.title}: ${mem.content.take(200)}$refs\n")
             }
-            "\n[Memórias autorizadas do usuário]\n$formatted\n"
-        } else {
-            ""
         }
+        if (activeMemory != null && activeMemory.relatedHistory.isNotEmpty()) {
+            sbMemory.append("\n[HCMS Histórico Recuperado de Conversas Anteriores]\n")
+            activeMemory.relatedHistory.take(4).forEach { h ->
+                sbMemory.append("- Usuário: \"${h.userText.take(120)}\" | Assistente: \"${h.aiText.take(160)}\"\n")
+            }
+        }
+        if (activeMemory != null && activeMemory.relevantWebKnowledge.isNotEmpty()) {
+            sbMemory.append("\n[WKCE Conhecimento Web Salvo]\n")
+            activeMemory.relevantWebKnowledge.take(3).forEach { w ->
+                val tag = if (w.isStale()) "desatualizado" else "recente"
+                sbMemory.append("- ${w.title} (${w.domain}, $tag): ${w.summary.take(180)}\n")
+            }
+        }
+        if (activeMemory != null && activeMemory.activeProjects.isNotEmpty()) {
+            sbMemory.append("\n[AIDE Projetos Relacionados]\n")
+            activeMemory.activeProjects.take(3).forEach { p ->
+                sbMemory.append("- ${p.name} (${p.primaryLanguage}, ${p.status}): ${p.description.take(140)}\n")
+            }
+        }
+        val memoryBlock = sbMemory.toString()
 
         return if (skillResult != null) {
             """
@@ -206,7 +224,7 @@ class DarkAiRepository(
             $uiLine$memoryBlock
             Solicitação: "$userMessage"
             Resultado da skill executada: ${skillResult.title} (sucesso=${skillResult.succeeded}) — ${skillResult.detail}
-            Confirme o resultado de forma clara, respeitosa e objetiva como GEME, sem mencionar códigos técnicos internos como "SK-".
+            Confirme o resultado de forma clara, respeitosa e objetiva como ASSISTENTE, sem mencionar códigos técnicos internos como "SK-".
             """.trimIndent()
         } else {
             "$telemetryLine\n$uiLine$memoryBlock\n$userMessage"
@@ -216,9 +234,11 @@ class DarkAiRepository(
     private fun getOrCreateModel(
         modelName: String,
         level: ThinkingLevel,
-        settings: PersonaSettings
+        settings: PersonaSettings,
+        personality: AdaptivePersonalityProfile = AdaptivePersonalityProfile(),
+        enableWebTools: Boolean = true
     ): GenerativeModel {
-        val key = "search|$modelName|${settings.archetype.name}|${settings.sarcasmLevel.name}"
+        val key = "search|$enableWebTools|$modelName|${settings.archetype.name}|${settings.sarcasmLevel.name}|${personality.evolutionCount}|${personality.depth}|${personality.formality}|${personality.technicalStyle}"
         return modelCache.getOrPut(key) {
             Firebase.ai.generativeModel(
                 modelName = modelName,
@@ -228,8 +248,8 @@ class DarkAiRepository(
                         thinkingLevel = level
                     }
                 },
-                tools = listOf(Tool.googleSearch()),
-                systemInstruction = content { text(buildSystemInstructionText(settings)) }
+                tools = if (enableWebTools) listOf(Tool.googleSearch()) else null,
+                systemInstruction = content { text(buildSystemInstructionText(settings, personality)) }
             )
         }
     }
@@ -237,9 +257,10 @@ class DarkAiRepository(
     private fun getOrCreateFunctionCallingModel(
         modelName: String,
         level: ThinkingLevel,
-        settings: PersonaSettings
+        settings: PersonaSettings,
+        personality: AdaptivePersonalityProfile = AdaptivePersonalityProfile()
     ): GenerativeModel {
-        val key = "fn|$modelName|${settings.archetype.name}|${settings.sarcasmLevel.name}"
+        val key = "fn|$modelName|${settings.archetype.name}|${settings.sarcasmLevel.name}|${personality.evolutionCount}"
         return toolModelCache.getOrPut(key) {
             Firebase.ai.generativeModel(
                 modelName = modelName,
@@ -250,7 +271,7 @@ class DarkAiRepository(
                     }
                 },
                 tools = listOf(Tool.functionDeclarations(buildLiveWebFunctionDeclarations())),
-                systemInstruction = content { text(buildSystemInstructionText(settings)) }
+                systemInstruction = content { text(buildSystemInstructionText(settings, personality)) }
             )
         }
     }
@@ -281,7 +302,7 @@ class DarkAiRepository(
             },
             systemInstruction = content {
                 text(
-                    "Você é o módulo Avaliador e Desenvolvedor da GEME 2.0. " +
+                    "Você é o módulo Avaliador e Desenvolvedor do ASSISTENTE 2.0. " +
                         "Proponha uma melhoria realista, segura, verificável e reversível em pt-BR para a skill informada. " +
                         "Nunca sugira remover proteções de segurança, ocultar alterações ou solicitar permissões perigosas."
                 )
@@ -366,14 +387,17 @@ class DarkAiRepository(
         skillResult: SkillExecutionResult?,
         memoryContext: List<MemoryItem> = emptyList(),
         uiConfig: AdaptiveUiConfig = AdaptiveUiConfig(),
+        personalityProfile: AdaptivePersonalityProfile = AdaptivePersonalityProfile(),
+        activeMemory: ActiveMemorySnapshot? = null,
         onReactionDetected: (HologramReaction) -> Unit = {},
         onSearchActivity: (String) -> Unit = {},
         onPartialText: (String) -> Unit
     ): AiReplyResult {
-        val primaryModel = getOrCreateModel(PRIMARY_MODEL, ThinkingLevel.MINIMAL, settings)
-        val fallbackModel = getOrCreateModel(FALLBACK_MODEL, ThinkingLevel.LOW, settings)
-        val enrichedPrompt = buildEnrichedPrompt(userMessage, telemetry, skillResult, memoryContext, uiConfig)
-        val expectsSearch = likelyNeedsLiveWebSearch(userMessage)
+        val allowWeb = personalityProfile.allowAutoWebSearch
+        val primaryModel = getOrCreateModel(PRIMARY_MODEL, ThinkingLevel.MINIMAL, settings, personalityProfile, allowWeb)
+        val fallbackModel = getOrCreateModel(FALLBACK_MODEL, ThinkingLevel.LOW, settings, personalityProfile, allowWeb)
+        val enrichedPrompt = buildEnrichedPrompt(userMessage, telemetry, skillResult, memoryContext, uiConfig, activeMemory)
+        val expectsSearch = allowWeb && likelyNeedsLiveWebSearch(userMessage)
         val primaryTimeout = if (expectsSearch) SEARCH_PRIMARY_TIMEOUT_MS else PRIMARY_TIMEOUT_MS
         val fallbackTimeout = if (expectsSearch) SEARCH_FALLBACK_TIMEOUT_MS else FALLBACK_TIMEOUT_MS
         if (expectsSearch) {
@@ -404,13 +428,14 @@ class DarkAiRepository(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            if (!isGroundingToolUnavailable(e)) {
+            if (!allowWeb || !isGroundingToolUnavailable(e)) {
                 throw e
             }
             Log.w(TAG, "Native Google Search grounding unavailable; switching to Function Calling live web tools", e)
             onSearchActivity("Consultando ferramentas web ao vivo…")
             runFunctionCallingWebReply(
                 settings = settings,
+                personalityProfile = personalityProfile,
                 enrichedPrompt = enrichedPrompt,
                 conversationHistory = conversationHistory,
                 startedNs = startedNs,
@@ -502,6 +527,7 @@ class DarkAiRepository(
 
     private suspend fun runFunctionCallingWebReply(
         settings: PersonaSettings,
+        personalityProfile: AdaptivePersonalityProfile,
         enrichedPrompt: String,
         conversationHistory: List<Content>,
         startedNs: Long,
@@ -509,8 +535,8 @@ class DarkAiRepository(
         onSearchActivity: (String) -> Unit,
         onPartialText: (String) -> Unit
     ): AiReplyResult {
-        val primaryFnModel = getOrCreateFunctionCallingModel(FALLBACK_MODEL, ThinkingLevel.LOW, settings)
-        val fallbackFnModel = getOrCreateFunctionCallingModel(PRIMARY_MODEL, ThinkingLevel.MINIMAL, settings)
+        val primaryFnModel = getOrCreateFunctionCallingModel(FALLBACK_MODEL, ThinkingLevel.LOW, settings, personalityProfile)
+        val fallbackFnModel = getOrCreateFunctionCallingModel(PRIMARY_MODEL, ThinkingLevel.MINIMAL, settings, personalityProfile)
 
         return runWithFallback(
             primary = primaryFnModel,
@@ -675,7 +701,7 @@ class DarkAiRepository(
             var showRings: Boolean? = null
             var showScanline: Boolean? = null
             var resetToDefault = false
-            var reason = "Ajuste visual adaptativo sugerido pela GEME."
+            var reason = "Ajuste visual adaptativo sugerido pelo ASSISTENTE."
 
             body.split(";").forEach { entry ->
                 val eqIdx = entry.indexOf('=')

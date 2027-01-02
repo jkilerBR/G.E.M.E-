@@ -195,7 +195,7 @@ fun HistoryScreen(
             ) {
                 Column {
                     Text(
-                        text = "ARQUIVOS GEME",
+                        text = "ARQUIVOS ASSISTENTE",
                         style = MaterialTheme.typography.labelSmall,
                         color = AmethystBright
                     )
@@ -402,7 +402,7 @@ fun HistoryScreen(
                             onCopy = {
                                 runCatching {
                                     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                    clipboard?.setPrimaryClip(ClipData.newPlainText("GEME", entry.aiText))
+                                    clipboard?.setPrimaryClip(ClipData.newPlainText("ASSISTENTE", entry.aiText))
                                     onShowMessage(copiedMsg)
                                 }
                             },
