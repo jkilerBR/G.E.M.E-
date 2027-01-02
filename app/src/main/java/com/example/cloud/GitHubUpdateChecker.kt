@@ -1,6 +1,8 @@
 package com.example.cloud
 
 import android.util.Log
+import com.example.data.NetworkUsageCategory
+import com.example.data.NetworkUsageTracker
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -43,7 +45,9 @@ data class GitHubCheckResult(
     val latestCommitSha: String? = null
 )
 
-class GitHubUpdateChecker {
+class GitHubUpdateChecker(
+    private val networkTracker: NetworkUsageTracker? = null
+) {
 
     suspend fun checkForUpdates(
         currentVersionName: String,
@@ -94,6 +98,11 @@ class GitHubUpdateChecker {
     private data class HttpResult(val code: Int, val body: String)
 
     private fun fetchGet(urlString: String): HttpResult {
+        val startedNs = System.nanoTime()
+        val sentBytes = NetworkUsageTracker.urlRequestBytes(urlString, method = "GET")
+        var receivedBytes = 0L
+        var succeeded = false
+        val label = if (urlString.contains("/releases/")) "GitHub (release)" else "GitHub (commits)"
         val conn = (URL(urlString).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             connectTimeout = HTTP_TIMEOUT_MS
@@ -104,10 +113,22 @@ class GitHubUpdateChecker {
         return try {
             val code = conn.responseCode
             val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-            val body = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+            val body = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+            receivedBytes = NetworkUsageTracker.utf8Size(body)
+            succeeded = code in 200..299
             HttpResult(code, body)
         } finally {
             conn.disconnect()
+            val elapsedMs = (System.nanoTime() - startedNs) / 1_000_000L
+            networkTracker?.record(
+                category = NetworkUsageCategory.UPDATES,
+                label = label,
+                bytesSent = sentBytes,
+                bytesReceived = receivedBytes,
+                durationMs = elapsedMs,
+                succeeded = succeeded,
+                isEstimatedPayload = false
+            )
         }
     }
 

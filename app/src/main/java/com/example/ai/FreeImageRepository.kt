@@ -4,6 +4,8 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.Base64
 import android.util.Log
+import com.example.data.NetworkUsageCategory
+import com.example.data.NetworkUsageTracker
 import com.example.model.ImageAspectOption
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -44,7 +46,9 @@ data class ImageGenerationResult(
 
 class FreeImageRateLimitException(message: String) : Exception(message)
 
-class FreeImageRepository {
+class FreeImageRepository(
+    private val networkTracker: NetworkUsageTracker? = null
+) {
 
     suspend fun generateImage(
         prompt: String,
@@ -185,6 +189,10 @@ class FreeImageRepository {
         readTimeoutMs: Int,
         providerLabel: String
     ): ByteArray {
+        val startedNs = System.nanoTime()
+        val sentBytes = NetworkUsageTracker.urlRequestBytes(urlString, method = "GET")
+        var receivedBytes = 0L
+        var succeeded = false
         var connection: HttpURLConnection? = null
         try {
             connection = (URL(urlString).openConnection() as HttpURLConnection).apply {
@@ -209,7 +217,7 @@ class FreeImageRepository {
                 throw IllegalStateException("Resposta não é imagem ($contentType).")
             }
 
-            return connection.inputStream.use { input ->
+            val bytes = connection.inputStream.use { input ->
                 val output = ByteArrayOutputStream()
                 val buffer = ByteArray(8 * 1024)
                 var total = 0
@@ -224,12 +232,30 @@ class FreeImageRepository {
                 }
                 output.toByteArray()
             }
+            receivedBytes = bytes.size.toLong()
+            succeeded = true
+            return bytes
         } finally {
             connection?.disconnect()
+            val elapsedMs = (System.nanoTime() - startedNs) / 1_000_000L
+            networkTracker?.record(
+                category = NetworkUsageCategory.IMAGE_GEN,
+                label = "Imagem ($providerLabel)",
+                bytesSent = sentBytes,
+                bytesReceived = receivedBytes,
+                durationMs = elapsedMs,
+                succeeded = succeeded,
+                isEstimatedPayload = false
+            )
         }
     }
 
     private fun postJson(urlString: String, jsonBody: JSONObject): JSONObject {
+        val startedNs = System.nanoTime()
+        val bodyBytes = jsonBody.toString().toByteArray(Charsets.UTF_8)
+        val sentBytes = NetworkUsageTracker.urlRequestBytes(urlString, method = "POST", bodyBytes = bodyBytes.size.toLong())
+        var receivedBytes = 0L
+        var succeeded = false
         var connection: HttpURLConnection? = null
         try {
             connection = (URL(urlString).openConnection() as HttpURLConnection).apply {
@@ -243,23 +269,40 @@ class FreeImageRepository {
                 setRequestProperty("Client-Agent", HORDE_CLIENT_AGENT)
             }
             connection.outputStream.use { out ->
-                out.write(jsonBody.toString().toByteArray(Charsets.UTF_8))
+                out.write(bodyBytes)
             }
             val code = connection.responseCode
             val stream = if (code in 200..299) connection.inputStream else connection.errorStream
             val body = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+            receivedBytes = NetworkUsageTracker.utf8Size(body)
             if (code !in 200..299) {
                 val msg = runCatching { JSONObject(body).optString("message") }.getOrNull()
                     ?.takeIf { it.isNotBlank() } ?: "HTTP $code"
                 throw IllegalStateException(msg)
             }
+            succeeded = true
             return JSONObject(body)
         } finally {
             connection?.disconnect()
+            val elapsedMs = (System.nanoTime() - startedNs) / 1_000_000L
+            networkTracker?.record(
+                category = NetworkUsageCategory.IMAGE_GEN,
+                label = "AI Horde (envio)",
+                bytesSent = sentBytes,
+                bytesReceived = receivedBytes,
+                durationMs = elapsedMs,
+                succeeded = succeeded,
+                isEstimatedPayload = false
+            )
         }
     }
 
     private fun getJson(urlString: String): JSONObject {
+        val startedNs = System.nanoTime()
+        val sentBytes = NetworkUsageTracker.urlRequestBytes(urlString, method = "GET")
+        var receivedBytes = 0L
+        var succeeded = false
+        val stepLabel = if (urlString.contains("/status/")) "AI Horde (status)" else "AI Horde (fila)"
         var connection: HttpURLConnection? = null
         try {
             connection = (URL(urlString).openConnection() as HttpURLConnection).apply {
@@ -272,12 +315,24 @@ class FreeImageRepository {
             val code = connection.responseCode
             val body = (if (code in 200..299) connection.inputStream else connection.errorStream)
                 ?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+            receivedBytes = NetworkUsageTracker.utf8Size(body)
             if (code !in 200..299) {
                 throw IllegalStateException("HTTP $code")
             }
+            succeeded = true
             return JSONObject(body)
         } finally {
             connection?.disconnect()
+            val elapsedMs = (System.nanoTime() - startedNs) / 1_000_000L
+            networkTracker?.record(
+                category = NetworkUsageCategory.IMAGE_GEN,
+                label = stepLabel,
+                bytesSent = sentBytes,
+                bytesReceived = receivedBytes,
+                durationMs = elapsedMs,
+                succeeded = succeeded,
+                isEstimatedPayload = false
+            )
         }
     }
 

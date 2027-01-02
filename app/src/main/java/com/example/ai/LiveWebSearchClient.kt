@@ -1,6 +1,8 @@
 package com.example.ai
 
 import android.util.Log
+import com.example.data.NetworkUsageCategory
+import com.example.data.NetworkUsageTracker
 import com.example.model.WebSourceLink
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -35,7 +37,9 @@ data class ToolExecutionOutcome(
  * whenever native Google Search grounding is unavailable on the active backend tier.
  * Never fabricates results on failure and accepts only validated https:// / http:// source URLs.
  */
-class LiveWebSearchClient {
+class LiveWebSearchClient(
+    private val networkTracker: NetworkUsageTracker? = null
+) {
 
     suspend fun executeToolCall(
         name: String,
@@ -331,6 +335,11 @@ class LiveWebSearchClient {
         )
 
     private fun httpGetString(urlString: String): String {
+        val startedNs = System.nanoTime()
+        val sentBytes = NetworkUsageTracker.urlRequestBytes(urlString, method = "GET")
+        var receivedBytes = 0L
+        var succeeded = false
+        val hostLabel = runCatching { URL(urlString).host.removePrefix("www.") }.getOrDefault("web")
         val conn = (URL(urlString).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             connectTimeout = CONNECT_TIMEOUT_MS
@@ -344,7 +353,7 @@ class LiveWebSearchClient {
             if (code !in 200..299) {
                 throw IllegalStateException("HTTP $code")
             }
-            conn.inputStream.use { input ->
+            val body = conn.inputStream.use { input ->
                 val out = java.io.ByteArrayOutputStream()
                 val buf = ByteArray(4096)
                 var total = 0
@@ -355,10 +364,23 @@ class LiveWebSearchClient {
                     if (total > MAX_RESPONSE_BYTES) break
                     out.write(buf, 0, read)
                 }
+                receivedBytes = out.size().toLong()
                 out.toString(Charsets.UTF_8.name())
             }
+            succeeded = true
+            body
         } finally {
             conn.disconnect()
+            val elapsedMs = (System.nanoTime() - startedNs) / 1_000_000L
+            networkTracker?.record(
+                category = NetworkUsageCategory.WEB_SEARCH,
+                label = "Consulta $hostLabel",
+                bytesSent = sentBytes,
+                bytesReceived = receivedBytes,
+                durationMs = elapsedMs,
+                succeeded = succeeded,
+                isEstimatedPayload = false
+            )
         }
     }
 

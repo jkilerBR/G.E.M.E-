@@ -39,6 +39,8 @@ import com.example.data.CommandRecordEntity
 import com.example.data.MemoryBackupManager
 import com.example.data.MemoryCompression
 import com.example.data.MemoryEntryEntity
+import com.example.data.NetworkUsageSnapshot
+import com.example.data.NetworkUsageTracker
 import com.example.data.PersonaPreferences
 import com.example.data.SkillEvolutionEntity
 import com.example.model.AdaptivePersonalityProfile
@@ -152,8 +154,9 @@ data class ImageStudioState(
 
 class AssistantViewModel(application: Application) : AndroidViewModel(application) {
 
-    private val aiRepository = DarkAiRepository()
-    private val freeImageRepository = FreeImageRepository()
+    private val networkUsageTracker = NetworkUsageTracker(application)
+    private val aiRepository = DarkAiRepository(networkTracker = networkUsageTracker)
+    private val freeImageRepository = FreeImageRepository(networkTracker = networkUsageTracker)
     private val skillsEngine = GemeSkillsEngine(application)
     private val db = AppDatabase.getInstance(application)
     private val dao = db.commandRecordDao()
@@ -166,8 +169,8 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
     private val pendingSyncDao = db.pendingSyncDao()
     private val personaPreferences = PersonaPreferences(application)
     private val authManager = GoogleAuthManager(application)
-    private val cloudSync = CloudSyncRepository(application)
-    private val updateChecker = GitHubUpdateChecker()
+    private val cloudSync = CloudSyncRepository(application, networkTracker = networkUsageTracker)
+    private val updateChecker = GitHubUpdateChecker(networkTracker = networkUsageTracker)
     private val maintenanceEngine = SystemMaintenanceEngine(application, db)
 
     // Integrated Cognitive Architecture (COE / HCMS / WKCE / OIM / ACO / AIDE / ATEE / CLMD)
@@ -180,6 +183,7 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
     private val backupManager = MemoryBackupManager(db)
 
     val connectivitySnapshot: StateFlow<ConnectivitySnapshot> = connectivityOrchestrator.snapshot
+    val networkUsage: StateFlow<NetworkUsageSnapshot> = networkUsageTracker.snapshot
 
     val cloudAccount: StateFlow<CloudAccountState> = authManager.accountState
 
@@ -1355,8 +1359,11 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
                 }
                 runCatching { refreshStorageStats() }
 
-                // Authorized cloud sync or offline queue
-                if (savedId > 0L && profile.allowCloudSync && cloudSync.allowSync && cloudAccount.value.isSignedIn) {
+                // Authorized cloud sync or offline queue (re-read latest consent to avoid in-flight races)
+                val syncAllowedNow = runCatching {
+                    personaPreferences.personalityProfileFlow.first().allowCloudSync
+                }.getOrDefault(false)
+                if (savedId > 0L && syncAllowedNow && cloudSync.allowSync && cloudAccount.value.isSignedIn) {
                     val entity = CommandRecordEntity(
                         id = savedId,
                         userText = cleaned,
@@ -1368,7 +1375,14 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
                         connectivityMode = effectiveConn.name
                     )
                     if (effectiveConn == ConnectivityStatus.ONLINE) {
-                        viewModelScope.launch { cloudSync.uploadCommand(entity) }
+                        viewModelScope.launch {
+                            val stillAllowed = runCatching {
+                                personaPreferences.personalityProfileFlow.first().allowCloudSync
+                            }.getOrDefault(false)
+                            if (stillAllowed && cloudSync.allowSync) {
+                                cloudSync.uploadCommand(entity)
+                            }
+                        }
                     } else {
                         runCatching {
                             pendingSyncDao.enqueue(
@@ -1947,7 +1961,7 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
                 else -> "Falha ao criar/verificar \"${req.fileName}\": ${outcome.summary}"
             }
 
-            val savedId = runCatching {
+            val saveAttempt = runCatching {
                 cognitiveMemory.saveFullConversationTurn(
                     userText = rawUserCommand,
                     aiText = reply,
@@ -1956,13 +1970,19 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
                     connectivityMode = connectivityOrchestrator.snapshot.value.status,
                     timestampMs = ts
                 )
-            }.getOrDefault(ts)
+            }
+            val savedId = saveAttempt.getOrDefault(-1L)
+            val persistenceWarning = saveAttempt.exceptionOrNull()?.let { err ->
+                Log.e(TAG, "Failed to persist chat file creation turn in SQLite", err)
+                "Resposta exibida, mas houve falha ao salvar no banco local (${err.localizedMessage ?: "erro de persistência"})."
+            }
             runCatching { refreshStorageStats() }
             _projectFeedback.value = outcome.summary
 
             _coreState.update {
                 it.copy(
                     status = AssistantStatus.IDLE,
+                    bannerMessage = persistenceWarning ?: it.bannerMessage,
                     latestExchange = ChatEntry(
                         id = if (savedId > 0L) savedId else ts,
                         userText = rawUserCommand,
@@ -2088,7 +2108,7 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
                 }
             }
 
-            val savedId = runCatching {
+            val saveAttempt = runCatching {
                 cognitiveMemory.saveFullConversationTurn(
                     userText = rawUserCommand,
                     aiText = reply,
@@ -2097,11 +2117,17 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
                     connectivityMode = connectivityOrchestrator.snapshot.value.status,
                     timestampMs = ts
                 )
-            }.getOrDefault(ts)
+            }
+            val savedId = saveAttempt.getOrDefault(-1L)
+            val persistenceWarning = saveAttempt.exceptionOrNull()?.let { err ->
+                Log.e(TAG, "Failed to persist memory management turn in SQLite", err)
+                "Resposta exibida, mas houve falha ao salvar no banco local (${err.localizedMessage ?: "erro de persistência"})."
+            }
             runCatching { refreshStorageStats() }
             _coreState.update {
                 it.copy(
                     status = AssistantStatus.IDLE,
+                    bannerMessage = persistenceWarning ?: it.bannerMessage,
                     latestExchange = ChatEntry(
                         id = if (savedId > 0L) savedId else ts,
                         userText = rawUserCommand,
@@ -2344,6 +2370,10 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
                 else -> Unit
             }
         }
+    }
+
+    fun clearNetworkUsageLog() {
+        networkUsageTracker.clear()
     }
 
     fun clearAllHistory() {

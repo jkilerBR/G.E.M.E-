@@ -6,8 +6,8 @@ const {
   assertSucceeds
 } = require('@firebase/rules-unit-testing');
 
-const PROJECT_ID = 'gen-lang-client-0266966023';
-const DATABASE_ID = 'ai-studio-android-iadastre-f9d0620b-2574-4d14-8439-e81e94b58d70';
+const PROJECT_ID = 'gen-lang-client-0295099012';
+const DATABASE_ID = 'ai-studio-android-geme-f801a5ac-c7f9-4930-943e-be5e2aea8937';
 const RULES = fs.readFileSync('firestore.rules', 'utf8');
 
 let testEnv;

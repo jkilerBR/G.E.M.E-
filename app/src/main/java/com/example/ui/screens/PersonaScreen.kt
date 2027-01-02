@@ -83,6 +83,7 @@ import com.example.R
 import com.example.cloud.AppUpdateUiState
 import com.example.cloud.CloudAccountState
 import com.example.cloud.GITHUB_REPO_URL
+import com.example.data.NetworkUsageSnapshot
 import com.example.model.AdaptivePersonalityProfile
 import com.example.model.AutonomyLevel
 import com.example.model.ConnectivitySnapshot
@@ -162,6 +163,8 @@ fun PersonaScreen(
     onDeleteLocalModel: (Long) -> Unit = {},
     onToggleAutoWeb: (Boolean) -> Unit = {},
     onToggleCloudSync: (Boolean) -> Unit = {},
+    networkUsage: NetworkUsageSnapshot = NetworkUsageSnapshot(),
+    onClearNetworkUsage: () -> Unit = {},
     storageStats: MemoryStorageStats? = null,
     hasMicPermission: Boolean = false,
     onRequestMicPermission: () -> Unit = {},
@@ -449,6 +452,13 @@ fun PersonaScreen(
                         profile = personalityProfile,
                         onToggleAutoWeb = onToggleAutoWeb,
                         onToggleCloudSync = onToggleCloudSync
+                    )
+                }
+
+                item {
+                    NetworkUsageCard(
+                        snapshot = networkUsage,
+                        onClearLog = onClearNetworkUsage
                     )
                 }
 

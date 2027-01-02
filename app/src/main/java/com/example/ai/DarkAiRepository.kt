@@ -1,6 +1,8 @@
 package com.example.ai
 
 import android.util.Log
+import com.example.data.NetworkUsageCategory
+import com.example.data.NetworkUsageTracker
 import com.example.model.ActiveMemorySnapshot
 import com.example.model.AdaptivePersonalityProfile
 import com.example.model.AdaptiveUiConfig
@@ -51,10 +53,10 @@ private const val TAG = "DarkAiRepository"
 internal const val PRIMARY_MODEL = "gemini-3.5-flash-lite"
 internal const val FALLBACK_MODEL = "gemini-4-hydrogen"
 
-internal const val PRIMARY_TIMEOUT_MS = 12_000L
-internal const val FALLBACK_TIMEOUT_MS = 25_000L
-internal const val SEARCH_PRIMARY_TIMEOUT_MS = 22_000L
-internal const val SEARCH_FALLBACK_TIMEOUT_MS = 32_000L
+internal const val PRIMARY_TIMEOUT_MS = 6_000L
+internal const val FALLBACK_TIMEOUT_MS = 18_000L
+internal const val SEARCH_PRIMARY_TIMEOUT_MS = 16_000L
+internal const val SEARCH_FALLBACK_TIMEOUT_MS = 28_000L
 internal const val STRUCTURED_PRIMARY_TIMEOUT_MS = 25_000L
 internal const val STRUCTURED_FALLBACK_TIMEOUT_MS = 35_000L
 private const val MAX_TOOL_CALL_ROUNDS = 3
@@ -120,7 +122,8 @@ data class SkillProposalDraft(
 )
 
 class DarkAiRepository(
-    private val webSearchClient: LiveWebSearchClient = LiveWebSearchClient()
+    private val networkTracker: NetworkUsageTracker? = null,
+    private val webSearchClient: LiveWebSearchClient = LiveWebSearchClient(networkTracker)
 ) {
 
     private val modelCache = ConcurrentHashMap<String, GenerativeModel>()
@@ -332,19 +335,39 @@ class DarkAiRepository(
             Gere uma proposta evolutiva objetiva, segura e testável para a próxima versão desta skill.
         """.trimIndent()
 
-        val jsonString = runWithFallback(
-            primary = primaryProposalModel,
-            primaryName = FALLBACK_MODEL,
-            fallback = fallbackProposalModel,
-            fallbackName = PRIMARY_MODEL,
-            primaryTimeoutMs = STRUCTURED_PRIMARY_TIMEOUT_MS,
-            fallbackTimeoutMs = STRUCTURED_FALLBACK_TIMEOUT_MS
-        ) { model, _ ->
-            val buffer = StringBuilder()
-            model.generateContentStream(prompt).collect { chunk ->
-                buffer.append(chunk.text.orEmpty())
+        val startedNs = System.nanoTime()
+        val sentBytes = NetworkUsageTracker.utf8Size(prompt)
+        var receivedBytes = 0L
+        var succeeded = false
+        val jsonString = try {
+            val out = runWithFallback(
+                primary = primaryProposalModel,
+                primaryName = FALLBACK_MODEL,
+                fallback = fallbackProposalModel,
+                fallbackName = PRIMARY_MODEL,
+                primaryTimeoutMs = STRUCTURED_PRIMARY_TIMEOUT_MS,
+                fallbackTimeoutMs = STRUCTURED_FALLBACK_TIMEOUT_MS
+            ) { model, _ ->
+                val buffer = StringBuilder()
+                model.generateContentStream(prompt).collect { chunk ->
+                    buffer.append(chunk.text.orEmpty())
+                }
+                buffer.toString()
             }
-            buffer.toString()
+            receivedBytes = NetworkUsageTracker.utf8Size(out)
+            succeeded = out.isNotBlank()
+            out
+        } finally {
+            val elapsedMs = (System.nanoTime() - startedNs) / 1_000_000L
+            networkTracker?.record(
+                category = NetworkUsageCategory.GEMINI_AI,
+                label = "Proposta evolutiva (${skill.title})",
+                bytesSent = sentBytes,
+                bytesReceived = receivedBytes,
+                durationMs = elapsedMs,
+                succeeded = succeeded,
+                isEstimatedPayload = true
+            )
         }
 
         if (jsonString.isBlank()) {
@@ -394,10 +417,24 @@ class DarkAiRepository(
         onPartialText: (String) -> Unit
     ): AiReplyResult {
         val allowWeb = personalityProfile.allowAutoWebSearch
-        val primaryModel = getOrCreateModel(PRIMARY_MODEL, ThinkingLevel.MINIMAL, settings, personalityProfile, allowWeb)
-        val fallbackModel = getOrCreateModel(FALLBACK_MODEL, ThinkingLevel.LOW, settings, personalityProfile, allowWeb)
-        val enrichedPrompt = buildEnrichedPrompt(userMessage, telemetry, skillResult, memoryContext, uiConfig, activeMemory)
         val expectsSearch = allowWeb && likelyNeedsLiveWebSearch(userMessage)
+        // Only attach Google Search grounding when the query likely needs live web data;
+        // skipping server-side search tools on casual chat cuts latency drastically.
+        val primaryModel = getOrCreateModel(
+            modelName = PRIMARY_MODEL,
+            level = ThinkingLevel.MINIMAL,
+            settings = settings,
+            personality = personalityProfile,
+            enableWebTools = expectsSearch
+        )
+        val fallbackModel = getOrCreateModel(
+            modelName = FALLBACK_MODEL,
+            level = ThinkingLevel.LOW,
+            settings = settings,
+            personality = personalityProfile,
+            enableWebTools = expectsSearch
+        )
+        val enrichedPrompt = buildEnrichedPrompt(userMessage, telemetry, skillResult, memoryContext, uiConfig, activeMemory)
         val primaryTimeout = if (expectsSearch) SEARCH_PRIMARY_TIMEOUT_MS else PRIMARY_TIMEOUT_MS
         val fallbackTimeout = if (expectsSearch) SEARCH_FALLBACK_TIMEOUT_MS else FALLBACK_TIMEOUT_MS
         if (expectsSearch) {
@@ -417,8 +454,12 @@ class DarkAiRepository(
                 streamWithGoogleSearchGrounding(
                     model = model,
                     activeModelName = activeModelName,
+                    systemInstructionBytes = NetworkUsageTracker.utf8Size(
+                        buildSystemInstructionText(settings, personalityProfile)
+                    ),
                     enrichedPrompt = enrichedPrompt,
                     conversationHistory = conversationHistory,
+                    expectsSearch = expectsSearch,
                     startedNs = startedNs,
                     onReactionDetected = onReactionDetected,
                     onSearchActivity = onSearchActivity,
@@ -428,7 +469,7 @@ class DarkAiRepository(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            if (!allowWeb || !isGroundingToolUnavailable(e)) {
+            if (!expectsSearch || !isGroundingToolUnavailable(e)) {
                 throw e
             }
             Log.w(TAG, "Native Google Search grounding unavailable; switching to Function Calling live web tools", e)
@@ -449,8 +490,10 @@ class DarkAiRepository(
     private suspend fun streamWithGoogleSearchGrounding(
         model: GenerativeModel,
         activeModelName: String,
+        systemInstructionBytes: Long,
         enrichedPrompt: String,
         conversationHistory: List<Content>,
+        expectsSearch: Boolean,
         startedNs: Long,
         onReactionDetected: (HologramReaction) -> Unit,
         onSearchActivity: (String) -> Unit,
@@ -463,37 +506,63 @@ class DarkAiRepository(
         val collectedQueries = LinkedHashSet<String>()
         val collectedSources = mutableListOf<WebSourceLink>()
         var announcedSearch = false
+        val historyBytes = estimateHistoryBytes(conversationHistory)
+        val sentBytes = systemInstructionBytes + historyBytes + NetworkUsageTracker.utf8Size(enrichedPrompt)
+        var succeeded = false
 
-        chat.sendMessageStream(enrichedPrompt).collect { chunk ->
-            val metadata = chunk.candidates.firstOrNull()?.groundingMetadata
-            if (metadata != null) {
-                extractGroundingDetails(metadata, collectedQueries, collectedSources)
-                if (!announcedSearch && (collectedQueries.isNotEmpty() || collectedSources.isNotEmpty())) {
-                    announcedSearch = true
-                    onSearchActivity("Validando fontes no Google Search…")
-                }
-            }
-            val delta = chunk.text
-            if (!delta.isNullOrEmpty()) {
-                if (firstTokenMs == null) {
-                    firstTokenMs = (System.nanoTime() - startedNs) / 1_000_000L
-                }
-                buffer.append(delta)
-                val currentRaw = buffer.toString()
-                if (detectedReaction == null) {
-                    val parsed = parseReactionFromTag(currentRaw)
-                    if (parsed != null) {
-                        detectedReaction = parsed
-                        onReactionDetected(parsed)
+        try {
+            chat.sendMessageStream(enrichedPrompt).collect { chunk ->
+                val metadata = chunk.candidates.firstOrNull()?.groundingMetadata
+                if (metadata != null) {
+                    extractGroundingDetails(metadata, collectedQueries, collectedSources)
+                    if (!announcedSearch && (collectedQueries.isNotEmpty() || collectedSources.isNotEmpty())) {
+                        announcedSearch = true
+                        onSearchActivity("Validando fontes no Google Search…")
                     }
                 }
-                if (!PARTIAL_CONTROL_PREFIX_REGEX.matches(currentRaw)) {
-                    val cleanPartial = stripInternalCodes(currentRaw)
-                    if (cleanPartial.isNotEmpty()) {
-                        onPartialText(cleanPartial)
+                val delta = chunk.text
+                if (!delta.isNullOrEmpty()) {
+                    if (firstTokenMs == null) {
+                        firstTokenMs = (System.nanoTime() - startedNs) / 1_000_000L
+                    }
+                    buffer.append(delta)
+                    val currentRaw = buffer.toString()
+                    if (detectedReaction == null) {
+                        val parsed = parseReactionFromTag(currentRaw)
+                        if (parsed != null) {
+                            detectedReaction = parsed
+                            onReactionDetected(parsed)
+                        }
+                    }
+                    if (!PARTIAL_CONTROL_PREFIX_REGEX.matches(currentRaw)) {
+                        val cleanPartial = stripInternalCodes(currentRaw)
+                        if (cleanPartial.isNotEmpty()) {
+                            onPartialText(cleanPartial)
+                        }
                     }
                 }
             }
+            succeeded = true
+        } finally {
+            val elapsedMs = (System.nanoTime() - startedNs) / 1_000_000L
+            val groundingBytes = collectedSources.sumOf {
+                NetworkUsageTracker.utf8Size(it.title) + NetworkUsageTracker.utf8Size(it.uri)
+            } + collectedQueries.sumOf { NetworkUsageTracker.utf8Size(it) }
+            val receivedBytes = NetworkUsageTracker.utf8Size(buffer.toString()) + groundingBytes
+            val label = if (expectsSearch || collectedSources.isNotEmpty()) {
+                "Chat + Web ($activeModelName)"
+            } else {
+                "Chat ($activeModelName)"
+            }
+            networkTracker?.record(
+                category = NetworkUsageCategory.GEMINI_AI,
+                label = label,
+                bytesSent = sentBytes,
+                bytesReceived = receivedBytes,
+                durationMs = elapsedMs,
+                succeeded = succeeded,
+                isEstimatedPayload = true
+            )
         }
 
         val totalMs = (System.nanoTime() - startedNs) / 1_000_000L
@@ -547,45 +616,73 @@ class DarkAiRepository(
             fallbackTimeoutMs = SEARCH_FALLBACK_TIMEOUT_MS
         ) { model, activeModelName ->
             val chat = model.startChat(history = conversationHistory)
-            var response = chat.sendMessage(enrichedPrompt)
+            val systemBytes = NetworkUsageTracker.utf8Size(
+                buildSystemInstructionText(settings, personalityProfile)
+            )
+            var sentBytes = systemBytes + estimateHistoryBytes(conversationHistory) +
+                NetworkUsageTracker.utf8Size(enrichedPrompt)
+            var receivedBytes = 0L
+            var succeeded = false
             val collectedSources = mutableListOf<WebSourceLink>()
             val collectedQueries = LinkedHashSet<String>()
             val usedEngines = LinkedHashSet<String>()
+            val rawFinal: String
 
-            var round = 0
-            while (response.functionCalls.isNotEmpty() && round < MAX_TOOL_CALL_ROUNDS) {
-                round++
-                val calls = response.functionCalls
-                val responseParts = mutableListOf<FunctionResponsePart>()
-                for (call in calls) {
-                    onSearchActivity(describeToolActivity(call.name))
-                    val argsMap = extractStringArgs(call)
-                    val outcome = webSearchClient.executeToolCall(call.name, argsMap)
-                    collectedSources.addAll(outcome.sources)
-                    outcome.queryLabel?.takeIf { it.isNotBlank() }?.let { collectedQueries.add(it) }
-                    if (outcome.sources.isNotEmpty()) {
-                        usedEngines.add(outcome.engineLabel)
-                    }
-                    val kotlinxObj = Json.parseToJsonElement(outcome.jsonPayload.toString()).jsonObject
-                    responseParts.add(
-                        FunctionResponsePart(
-                            name = call.name,
-                            response = kotlinxObj,
-                            id = call.id
+            try {
+                var response = chat.sendMessage(enrichedPrompt)
+                var round = 0
+                while (response.functionCalls.isNotEmpty() && round < MAX_TOOL_CALL_ROUNDS) {
+                    round++
+                    val calls = response.functionCalls
+                    val responseParts = mutableListOf<FunctionResponsePart>()
+                    for (call in calls) {
+                        receivedBytes += NetworkUsageTracker.utf8Size(call.name) +
+                            NetworkUsageTracker.utf8Size(call.args.toString())
+                        onSearchActivity(describeToolActivity(call.name))
+                        val argsMap = extractStringArgs(call)
+                        val outcome = webSearchClient.executeToolCall(call.name, argsMap)
+                        collectedSources.addAll(outcome.sources)
+                        outcome.queryLabel?.takeIf { it.isNotBlank() }?.let { collectedQueries.add(it) }
+                        if (outcome.sources.isNotEmpty()) {
+                            usedEngines.add(outcome.engineLabel)
+                        }
+                        val payloadStr = outcome.jsonPayload.toString()
+                        sentBytes += NetworkUsageTracker.utf8Size(payloadStr)
+                        val kotlinxObj = Json.parseToJsonElement(payloadStr).jsonObject
+                        responseParts.add(
+                            FunctionResponsePart(
+                                name = call.name,
+                                response = kotlinxObj,
+                                id = call.id
+                            )
                         )
-                    )
-                }
-                Log.d(TAG, "Function calling round=$round parts=${responseParts.size} sourcesSoFar=${collectedSources.size}")
-                val toolResponseContent = content(role = "user") {
-                    for (part in responseParts) {
-                        part(part)
                     }
+                    Log.d(TAG, "Function calling round=$round parts=${responseParts.size} sourcesSoFar=${collectedSources.size}")
+                    val toolResponseContent = content(role = "user") {
+                        for (part in responseParts) {
+                            part(part)
+                        }
+                    }
+                    response = chat.sendMessage(toolResponseContent)
                 }
-                response = chat.sendMessage(toolResponseContent)
+
+                rawFinal = response.text.orEmpty()
+                receivedBytes += NetworkUsageTracker.utf8Size(rawFinal)
+                succeeded = true
+            } finally {
+                val elapsedMs = (System.nanoTime() - startedNs) / 1_000_000L
+                networkTracker?.record(
+                    category = NetworkUsageCategory.GEMINI_AI,
+                    label = "Chat + Ferramentas ($activeModelName)",
+                    bytesSent = sentBytes,
+                    bytesReceived = receivedBytes,
+                    durationMs = elapsedMs,
+                    succeeded = succeeded,
+                    isEstimatedPayload = true
+                )
             }
 
             val totalMs = (System.nanoTime() - startedNs) / 1_000_000L
-            val rawFinal = response.text.orEmpty()
             val detectedReaction = parseReactionFromTag(rawFinal)
             detectedReaction?.let(onReactionDetected)
             val uiAdjustment = parseUiAdjustmentTag(rawFinal)
@@ -610,6 +707,17 @@ class DarkAiRepository(
                 searchEngineLabel = usedEngines.firstOrNull()
             )
         }
+    }
+
+    private fun estimateHistoryBytes(history: List<Content>): Long {
+        var total = 0L
+        for (item in history) {
+            for (part in item.parts) {
+                val text = (part as? com.google.firebase.ai.type.TextPart)?.text
+                if (text != null) total += NetworkUsageTracker.utf8Size(text)
+            }
+        }
+        return total
     }
 
     private fun extractStringArgs(call: FunctionCallPart): Map<String, String> =

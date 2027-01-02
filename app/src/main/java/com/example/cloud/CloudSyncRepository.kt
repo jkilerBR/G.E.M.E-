@@ -5,6 +5,8 @@ import android.util.Log
 import androidx.annotation.Keep
 import com.example.R
 import com.example.data.CommandRecordEntity
+import com.example.data.NetworkUsageCategory
+import com.example.data.NetworkUsageTracker
 import com.example.model.PersonaArchetype
 import com.example.model.PersonaSettings
 import com.example.model.SarcasmLevel
@@ -54,7 +56,10 @@ data class CloudPersonaConfig(
     val updatedAt: Timestamp? = null
 )
 
-class CloudSyncRepository(private val appContext: Context) {
+class CloudSyncRepository(
+    private val appContext: Context,
+    private val networkTracker: NetworkUsageTracker? = null
+) {
 
     /**
      * Defense-in-depth authorization flag. Must be explicitly enabled by the user
@@ -186,8 +191,19 @@ class CloudSyncRepository(private val appContext: Context) {
                 return Result.success(Unit)
             }
             val safeTs = record.timestampMs.coerceIn(1L, 4102444800000L)
+            val startedNs = System.nanoTime()
+            val payloadBytes = NetworkUsageTracker.utf8Size(safeUserText) +
+                NetworkUsageTracker.utf8Size(safeAiText) +
+                NetworkUsageTracker.utf8Size(safeModality) +
+                NetworkUsageTracker.utf8Size(record.skillCode) +
+                NetworkUsageTracker.utf8Size(record.skillLabel) +
+                NetworkUsageTracker.utf8Size(docId)
             val docRef = commandsCollection(userId).document(docId)
             val existing = docRef.get().await()
+            val existingBytes = if (existing.exists()) {
+                NetworkUsageTracker.utf8Size(existing.getString("userText")) +
+                    NetworkUsageTracker.utf8Size(existing.getString("aiText"))
+            } else 0L
             if (existing.exists()) {
                 val updateData = mutableMapOf<String, Any?>(
                     "userText" to safeUserText,
@@ -213,6 +229,16 @@ class CloudSyncRepository(private val appContext: Context) {
                 ).filterValues { it != null }
                 docRef.set(createData).await()
             }
+            val elapsedMs = (System.nanoTime() - startedNs) / 1_000_000L
+            networkTracker?.record(
+                category = NetworkUsageCategory.CLOUD_SYNC,
+                label = "Sync comando (Firestore)",
+                bytesSent = payloadBytes,
+                bytesReceived = existingBytes,
+                durationMs = elapsedMs,
+                succeeded = true,
+                isEstimatedPayload = true
+            )
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -264,6 +290,7 @@ class CloudSyncRepository(private val appContext: Context) {
         val userId = runCatching { requireUserId() }.getOrElse { return Result.failure(it) }
         val path = "users/$userId/settings/persona"
         return try {
+            val startedNs = System.nanoTime()
             val data = mapOf(
                 "userId" to userId,
                 "sarcasmLevel" to settings.sarcasmLevel.name,
@@ -274,6 +301,19 @@ class CloudSyncRepository(private val appContext: Context) {
                 "updatedAt" to FieldValue.serverTimestamp()
             )
             personaDoc(userId).set(data, SetOptions.merge()).await()
+            val elapsedMs = (System.nanoTime() - startedNs) / 1_000_000L
+            val sentBytes = NetworkUsageTracker.utf8Size(
+                "$userId|${settings.sarcasmLevel.name}|${settings.archetype.name}|${settings.autoSpeak}|${settings.voicePitch}|${settings.voiceRate}"
+            )
+            networkTracker?.record(
+                category = NetworkUsageCategory.CLOUD_SYNC,
+                label = "Sync persona (Firestore)",
+                bytesSent = sentBytes,
+                bytesReceived = 0L,
+                durationMs = elapsedMs,
+                succeeded = true,
+                isEstimatedPayload = true
+            )
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e

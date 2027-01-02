@@ -207,6 +207,7 @@ private fun DarkAssistantApp(
     val maintenanceFeedback by viewModel.maintenanceFeedback.collectAsStateWithLifecycle()
     val isBubbleActive by OverlayUtils.isBubbleActive.collectAsStateWithLifecycle()
     val connectivitySnapshot by viewModel.connectivitySnapshot.collectAsStateWithLifecycle()
+    val networkUsage by viewModel.networkUsage.collectAsStateWithLifecycle()
     val personalityProfile by viewModel.personalityProfile.collectAsStateWithLifecycle()
     val webKnowledgeEntries by viewModel.webKnowledgeEntries.collectAsStateWithLifecycle()
     val storageStats by viewModel.storageStats.collectAsStateWithLifecycle()
@@ -730,6 +731,11 @@ private fun DarkAssistantApp(
                             onDeleteLocalModel = viewModel::deleteLocalModel,
                             onToggleAutoWeb = viewModel::setAutoWebSearch,
                             onToggleCloudSync = viewModel::setAllowCloudSync,
+                            networkUsage = networkUsage,
+                            onClearNetworkUsage = {
+                                viewModel.clearNetworkUsageLog()
+                                showMessage("Registro de consumo de internet limpo.")
+                            },
                             storageStats = storageStats,
                             hasMicPermission = hasMicPermission,
                             onRequestMicPermission = {
