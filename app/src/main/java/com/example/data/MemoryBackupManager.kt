@@ -135,6 +135,9 @@ class MemoryBackupManager(private val db: AppDatabase) {
         } else {
             true
         }
+        if (!checksumValid) {
+            throw SecurityException("Importação bloqueada: checksum SHA-256 inválido (backup possivelmente adulterado).")
+        }
 
         var importedCmds = 0
         var skippedDupes = 0

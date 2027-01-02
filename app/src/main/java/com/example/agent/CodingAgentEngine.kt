@@ -32,6 +32,9 @@ class CodingAgentEngine(
     fun readFile(projectId: Long, fileName: String): Result<String> =
         devEngine.readSandboxFile(projectId, fileName)
 
+    fun deleteFile(projectId: Long, fileName: String): Result<Boolean> =
+        devEngine.deleteSandboxFile(projectId, fileName)
+
     fun listVersions(projectId: Long, fileName: String): List<String> {
         val safe = sanitizeFileName(fileName)
         return versionsDir(projectId).listFiles()

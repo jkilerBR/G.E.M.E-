@@ -174,11 +174,11 @@ class FunctionCallingEngine(
                 TOOL_LIST_FILES -> handleListFiles(args, startedNs)
                 TOOL_SEARCH_FILES -> handleSearchFiles(args, startedNs)
                 TOOL_SEARCH_MEMORY -> handleSearchMemory(args, startedNs)
-                TOOL_SAVE_MEMORY -> handleSaveMemory(args, startedNs)
+                TOOL_SAVE_MEMORY -> handleSaveMemory(args, allowSensitiveWrites, startedNs)
                 TOOL_WEB_SEARCH -> handleWebSearch(args, startedNs)
                 TOOL_READ_WEBPAGE -> handleReadWebpage(args, startedNs)
                 TOOL_ANALYZE_CODE -> handleAnalyzeCode(args, startedNs)
-                TOOL_CREATE_PROJECT -> handleCreateProject(args, startedNs)
+                TOOL_CREATE_PROJECT -> handleCreateProject(args, allowSensitiveWrites, startedNs)
                 TOOL_RUN_TESTS -> handleRunTests(args, startedNs)
                 TOOL_GET_DEVICE_STATUS -> handleDeviceStatus(startedNs)
                 else -> AgentToolResult(toolName, false, "Não implementada.", error = "unimplemented", durationMs = elapsedMs(startedNs))
@@ -397,9 +397,23 @@ class FunctionCallingEngine(
         )
     }
 
-    private suspend fun handleSaveMemory(args: Map<String, String>, startedNs: Long): AgentToolResult {
+    private suspend fun handleSaveMemory(
+        args: Map<String, String>,
+        allowSensitiveWrites: Boolean,
+        startedNs: Long
+    ): AgentToolResult {
         val title = args["title"].orEmpty().trim()
         val content = args["content"].orEmpty().trim()
+        if (!allowSensitiveWrites && (codingAgent.isSensitiveContent(title) || codingAgent.isSensitiveContent(content))) {
+            return AgentToolResult(
+                toolName = TOOL_SAVE_MEMORY,
+                succeeded = false,
+                requiresAuthorization = true,
+                summary = "Gravação de memória bloqueada: contém segredo ou SQL destrutivo e exige autorização explícita.",
+                error = "sensitive_content_blocked",
+                durationMs = elapsedMs(startedNs)
+            )
+        }
         val type = MemoryType.entries.find { it.name.equals(args["type"], ignoreCase = true) }
             ?: MemoryType.CONTEXTUAL
         val dedup = MemoryCompression.dedupKey(type.name, "$title|$content")
@@ -534,10 +548,24 @@ class FunctionCallingEngine(
         }
     }
 
-    private suspend fun handleCreateProject(args: Map<String, String>, startedNs: Long): AgentToolResult {
+    private suspend fun handleCreateProject(
+        args: Map<String, String>,
+        allowSensitiveWrites: Boolean,
+        startedNs: Long
+    ): AgentToolResult {
         val name = args["name"].orEmpty().trim()
         val language = args["language"]?.trim().takeUnless { it.isNullOrBlank() } ?: "Kotlin"
         val description = args["description"]?.trim().orEmpty()
+        if (!allowSensitiveWrites && (codingAgent.isSensitiveContent(name) || codingAgent.isSensitiveContent(description))) {
+            return AgentToolResult(
+                toolName = TOOL_CREATE_PROJECT,
+                succeeded = false,
+                requiresAuthorization = true,
+                summary = "Criação de projeto bloqueada: contém segredo ou SQL destrutivo e exige autorização explícita.",
+                error = "sensitive_content_blocked",
+                durationMs = elapsedMs(startedNs)
+            )
+        }
         val now = System.currentTimeMillis()
         val id = db.assistantProjectDao().insert(
             AssistantProjectEntity(

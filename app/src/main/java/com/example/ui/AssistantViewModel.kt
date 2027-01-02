@@ -10,6 +10,11 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.BuildConfig
 import com.example.agent.AgentRunReport
+import com.example.browser.BrowserChatCommand
+import com.example.browser.BrowserManager
+import com.example.browser.BrowserRepository
+import com.example.browser.BrowserSecurityPolicy
+import com.example.browser.BrowserUiState
 import com.example.agent.AgenticReasoningEngine
 import com.example.agent.AutonomousDebuggingEngine
 import com.example.agent.CodePatchManager
@@ -393,6 +398,27 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
 
     private val _pendingImageNavigation = MutableStateFlow(false)
     val pendingImageNavigation: StateFlow<Boolean> = _pendingImageNavigation.asStateFlow()
+
+    private val _pendingBrowserNavigation = MutableStateFlow(false)
+    val pendingBrowserNavigation: StateFlow<Boolean> = _pendingBrowserNavigation.asStateFlow()
+
+    private val browserRepository by lazy { BrowserRepository(application) }
+    val browserManager: BrowserManager by lazy {
+        BrowserManager(
+            context = application,
+            repository = browserRepository,
+            webResearchEngine = webResearchEngine,
+            aiRepository = aiRepository,
+            webKnowledgeEngine = webKnowledgeEngine,
+            onSaveMemory = { title, content, _ ->
+                addMemory(MemoryType.SEMANTIC, title, content)
+            },
+            allowWebSearchProvider = { personalityProfile.value.allowAutoWebSearch },
+            isOnlineProvider = { connectivitySnapshot.value.status == ConnectivityStatus.ONLINE },
+            scope = viewModelScope
+        )
+    }
+    val browserUiState: StateFlow<BrowserUiState> by lazy { browserManager.uiState }
 
     private var activeImageJob: Job? = null
 
@@ -1227,6 +1253,7 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun onAppBackgrounded() {
         voiceController.onAppBackgrounded()
+        browserManager.suspendAllTabsForBackground()
         _coreState.update { current ->
             val nextStatus = if (activeGenerationJob?.isActive == true) {
                 AssistantStatus.THINKING
@@ -1323,6 +1350,10 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
             VoiceIntent.OpenHistory -> {
                 _voiceNavEvent.value = "history"
                 respondLocally(transcript, "Abrindo o histórico de conversas.", "Navegação por voz")
+            }
+            VoiceIntent.OpenBrowser -> {
+                _voiceNavEvent.value = "browser"
+                respondLocally(transcript, "Abrindo o navegador integrado.", "Navegação por voz")
             }
             is VoiceIntent.ForwardToOrchestrator -> {
                 sendCommand(intent.commandText, InputModality.VOICE)
@@ -1583,6 +1614,21 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
         _pendingImageNavigation.value = false
     }
 
+    fun consumeBrowserNavigation() {
+        _pendingBrowserNavigation.value = false
+    }
+
+    fun openUrlInIntegratedBrowser(url: String, requireConfirmation: Boolean = false) {
+        val ok = browserManager.requestAiNavigation(
+            rawTarget = url,
+            reason = "Link aberto a partir da conversa",
+            requireConfirmation = requireConfirmation
+        )
+        if (ok) {
+            _pendingBrowserNavigation.value = true
+        }
+    }
+
     fun updateImagePrompt(prompt: String) {
         _imageStudioState.update { it.copy(prompt = prompt) }
     }
@@ -1684,6 +1730,70 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
             _coreState.update { it.copy(inputText = "", partialTranscript = "") }
             _pendingImageNavigation.value = true
             generateImage(imagePrompt)
+            return
+        }
+
+        val browserCmd = BrowserSecurityPolicy.parseBrowserCommand(cleaned)
+        if (browserCmd != null) {
+            _coreState.update { it.copy(inputText = "", partialTranscript = "") }
+            when (browserCmd) {
+                BrowserChatCommand.OpenBrowser -> {
+                    _pendingBrowserNavigation.value = true
+                    respondLocally(cleaned, "Abrindo o navegador integrado.", "Navegador")
+                }
+                is BrowserChatCommand.NavigateTo -> {
+                    val requireAuth = personalityProfile.value.autonomyLevel != AutonomyLevel.ASSISTED
+                    val ok = browserManager.requestAiNavigation(
+                        rawTarget = browserCmd.rawTarget,
+                        reason = "Solicitação por chat/voz",
+                        requireConfirmation = requireAuth
+                    )
+                    if (ok) {
+                        _pendingBrowserNavigation.value = true
+                        respondLocally(
+                            cleaned,
+                            if (requireAuth) "Navegador aberto. Confirme a navegação solicitada." else "Abrindo ${browserCmd.rawTarget} no navegador.",
+                            "Navegador supervisionado"
+                        )
+                    } else {
+                        respondLocally(cleaned, "Endereço bloqueado pela política de segurança do navegador.", "Segurança web")
+                    }
+                }
+                is BrowserChatCommand.SearchInBrowser -> {
+                    val ok = browserManager.submitAddressOrSearch(browserCmd.query)
+                    if (ok) {
+                        _pendingBrowserNavigation.value = true
+                        respondLocally(cleaned, "Pesquisando \"${browserCmd.query}\" no navegador integrado.", "Pesquisa web")
+                    } else {
+                        respondLocally(cleaned, "Pesquisa web desativada nas configurações.", "Privacidade web")
+                    }
+                }
+                BrowserChatCommand.SummarizeCurrent -> {
+                    _pendingBrowserNavigation.value = true
+                    browserManager.requestExtractAndSummarize()
+                    respondLocally(cleaned, "Lendo e resumindo a página atual no navegador.", "Leitura segura")
+                }
+                BrowserChatCommand.AnalyzeCurrent -> {
+                    _pendingBrowserNavigation.value = true
+                    browserManager.requestExtractAndAnalyze()
+                    respondLocally(cleaned, "Analisando o conteúdo da página atual com isolamento de segurança.", "Análise web")
+                }
+                BrowserChatCommand.CompareSourcesCurrent -> {
+                    _pendingBrowserNavigation.value = true
+                    browserManager.compareSources()
+                    respondLocally(cleaned, "Comparando fontes no ASSISTENTE BROWSER.", "Verificação de fontes")
+                }
+                BrowserChatCommand.ExtractLinksCurrent -> {
+                    _pendingBrowserNavigation.value = true
+                    browserManager.showLinksFromCurrentPage()
+                    respondLocally(cleaned, "Extraindo links seguros da página atual.", "Extração web")
+                }
+                BrowserChatCommand.SaveCurrentToMemory -> {
+                    _pendingBrowserNavigation.value = true
+                    browserManager.requestSaveCurrentToMemory()
+                    respondLocally(cleaned, "Confirme no navegador para salvar o resumo na memória.", "Memória supervisionada")
+                }
+            }
             return
         }
 

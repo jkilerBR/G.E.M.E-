@@ -33,65 +33,88 @@ class WebResearchEngine(
         val safeUrl = rawUrl.trim()
 
         try {
-            val parsed = URL(safeUrl)
-            require(parsed.protocol.equals("https", ignoreCase = true)) {
-                "Apenas URLs públicas HTTPS são permitidas."
-            }
-            val host = parsed.host.orEmpty()
-            require(host.isNotBlank()) { "Domínio inválido." }
-            require(!isBlockedLocalHost(host)) {
-                "Acesso bloqueado a endereço interno/privado ($host)."
+            var currentUrl = safeUrl
+            var finalParsed = URL(currentUrl)
+            var hops = 0
+            val maxRedirects = 5
+            var rawBytes = ByteArray(0)
+
+            while (true) {
+                finalParsed = URL(currentUrl)
+                require(finalParsed.protocol.equals("https", ignoreCase = true)) {
+                    "Apenas URLs públicas HTTPS são permitidas."
+                }
+                val hopHost = finalParsed.host.orEmpty()
+                require(hopHost.isNotBlank()) { "Domínio inválido." }
+                require(!isBlockedLocalHost(hopHost)) {
+                    "Acesso bloqueado a endereço interno/privado ($hopHost)."
+                }
+
+                sentBytes += NetworkUsageTracker.urlRequestBytes(currentUrl, method = "GET")
+                val conn = (finalParsed.openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = PAGE_CONNECT_TIMEOUT_MS
+                    readTimeout = PAGE_READ_TIMEOUT_MS
+                    instanceFollowRedirects = false
+                    setRequestProperty("User-Agent", "ASSISTENTE-Android/3.0")
+                    setRequestProperty("Accept", "text/html, text/plain, application/json;q=0.9")
+                }
+                try {
+                    val code = conn.responseCode
+                    if (code in setOf(301, 302, 303, 307, 308)) {
+                        val location = conn.getHeaderField("Location").orEmpty().trim()
+                        if (location.isBlank() || hops >= maxRedirects) {
+                            throw SecurityException("Redirecionamento inválido ou excedeu o limite ($maxRedirects).")
+                        }
+                        val nextUrl = URL(finalParsed, location)
+                        if (!nextUrl.protocol.equals("https", ignoreCase = true)) {
+                            throw SecurityException("Redirecionamento bloqueado para protocolo inseguro (${nextUrl.protocol}).")
+                        }
+                        if (nextUrl.host.isNullOrBlank() || isBlockedLocalHost(nextUrl.host)) {
+                            throw SecurityException("Redirecionamento bloqueado para endereço interno (${nextUrl.host}).")
+                        }
+                        currentUrl = nextUrl.toString()
+                        hops++
+                        continue
+                    }
+                    if (code !in 200..299) {
+                        throw IllegalStateException("HTTP $code ao acessar $hopHost")
+                    }
+                    rawBytes = conn.inputStream.use { input ->
+                        val out = java.io.ByteArrayOutputStream()
+                        val buf = ByteArray(4096)
+                        var total = 0
+                        while (true) {
+                            val read = input.read(buf)
+                            if (read <= 0) break
+                            total += read
+                            if (total > MAX_PAGE_BYTES) break
+                            out.write(buf, 0, read)
+                        }
+                        out.toByteArray()
+                    }
+                    break
+                } finally {
+                    conn.disconnect()
+                }
             }
 
-            sentBytes = NetworkUsageTracker.urlRequestBytes(safeUrl, method = "GET")
-            val conn = (parsed.openConnection() as HttpURLConnection).apply {
-                requestMethod = "GET"
-                connectTimeout = PAGE_CONNECT_TIMEOUT_MS
-                readTimeout = PAGE_READ_TIMEOUT_MS
-                instanceFollowRedirects = true
-                setRequestProperty("User-Agent", "ASSISTENTE-Android/3.0")
-                setRequestProperty("Accept", "text/html, text/plain, application/json;q=0.9")
-            }
-            try {
-                val code = conn.responseCode
-                if (code !in 200..299) {
-                    throw IllegalStateException("HTTP $code ao acessar $host")
-                }
-                val finalHost = conn.url?.host.orEmpty()
-                if (finalHost.isNotBlank() && isBlockedLocalHost(finalHost)) {
-                    throw SecurityException("Redirecionamento bloqueado para endereço interno.")
-                }
-                val rawBytes = conn.inputStream.use { input ->
-                    val out = java.io.ByteArrayOutputStream()
-                    val buf = ByteArray(4096)
-                    var total = 0
-                    while (true) {
-                        val read = input.read(buf)
-                        if (read <= 0) break
-                        total += read
-                        if (total > MAX_PAGE_BYTES) break
-                        out.write(buf, 0, read)
-                    }
-                    out.toByteArray()
-                }
-                receivedBytes = rawBytes.size.toLong()
-                val rawBody = String(rawBytes, Charsets.UTF_8)
-                val title = extractHtmlTitle(rawBody).ifBlank { host.removePrefix("www.") }
-                val text = stripHtmlToText(rawBody).take(3_500)
-                succeeded = true
-                Result.success(
-                    WebPageExtract(
-                        url = safeUrl,
-                        domain = host.removePrefix("www."),
-                        title = title,
-                        textExcerpt = text,
-                        bytesDownloaded = receivedBytes,
-                        consultedAtLabel = LiveWebSearchClient.formatCurrentTimestampPtBr()
-                    )
+            val host = finalParsed.host.orEmpty()
+            receivedBytes = rawBytes.size.toLong()
+            val rawBody = String(rawBytes, Charsets.UTF_8)
+            val title = extractHtmlTitle(rawBody).ifBlank { host.removePrefix("www.") }
+            val text = stripHtmlToText(rawBody).take(3_500)
+            succeeded = true
+            Result.success(
+                WebPageExtract(
+                    url = finalParsed.toString(),
+                    domain = host.removePrefix("www."),
+                    title = title,
+                    textExcerpt = text,
+                    bytesDownloaded = receivedBytes,
+                    consultedAtLabel = LiveWebSearchClient.formatCurrentTimestampPtBr()
                 )
-            } finally {
-                conn.disconnect()
-            }
+            )
         } catch (e: Exception) {
             Result.failure(e)
         } finally {
@@ -165,17 +188,37 @@ class WebResearchEngine(
     companion object {
         private val NUMBER_UNIT_REGEX = Regex("(?i)\\b(\\d+(?:[.,]\\d+)?)\\s*(%|r\\$|(?:por\\s+cento|reais|usd|dolares|milhoes|bilhoes|anos|versao|v\\d)\\b)")
 
-        internal fun isBlockedLocalHost(host: String): Boolean {
-            val h = host.lowercase().trim()
-            if (h == "localhost" || h.endsWith(".local") || h.endsWith(".internal")) return true
+        internal fun isBlockedLocalHost(host: String, failClosedOnDnsError: Boolean = true): Boolean {
+            val h = host.lowercase().trim().removePrefix("[").removeSuffix("]")
+            if (h.isBlank() || h == "localhost" || h.endsWith(".local") || h.endsWith(".internal")) return true
+            if (isLiteralPrivateOrLocalAddress(h)) return true
             return runCatching {
-                val addr = InetAddress.getByName(h)
-                addr.isLoopbackAddress ||
-                    addr.isSiteLocalAddress ||
-                    addr.isLinkLocalAddress ||
-                    addr.isAnyLocalAddress ||
-                    addr.isMulticastAddress
-            }.getOrDefault(false)
+                val addresses = InetAddress.getAllByName(h)
+                if (addresses.isEmpty()) return@runCatching failClosedOnDnsError
+                addresses.any { addr ->
+                    addr.isLoopbackAddress ||
+                        addr.isSiteLocalAddress ||
+                        addr.isLinkLocalAddress ||
+                        addr.isAnyLocalAddress ||
+                        addr.isMulticastAddress
+                }
+            }.getOrDefault(failClosedOnDnsError)
+        }
+
+        private fun isLiteralPrivateOrLocalAddress(h: String): Boolean {
+            if (h == "::1" || h == "0:0:0:0:0:0:0:1" || h == "::") return true
+            if (h.startsWith("fe80:") || h.startsWith("fc") || h.startsWith("fd")) return true
+            val parts = h.split(".")
+            if (parts.size == 4 && parts.all { it.toIntOrNull() in 0..255 }) {
+                val a = parts[0].toInt()
+                val b = parts[1].toInt()
+                return a == 0 || a == 10 || a == 127 ||
+                    (a == 169 && b == 254) ||
+                    (a == 172 && b in 16..31) ||
+                    (a == 192 && b == 168) ||
+                    a in 224..239
+            }
+            return false
         }
 
         internal fun extractHtmlTitle(html: String): String {

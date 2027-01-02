@@ -1,7 +1,6 @@
 package com.example.localai
 
 import android.content.Context
-import android.net.Uri
 import com.example.model.LocalModelItem
 import com.google.ai.edge.litertlm.Backend
 import com.google.ai.edge.litertlm.Content
@@ -261,11 +260,8 @@ class LocalLanguageModelEngine(
 
     private fun resolveFilePath(rawPath: String): String? {
         if (rawPath.startsWith("content://")) {
-            // LiteRT-LM requires a POSIX absolute file path; copy only if explicitly imported via LocalModelManager.
-            return runCatching {
-                val uri = Uri.parse(rawPath)
-                if (uri.scheme == "file") uri.path else null
-            }.getOrNull()
+            // LiteRT-LM requires a POSIX absolute file path; copy via LocalModelManager first.
+            return null
         }
         val f = File(rawPath)
         return if (f.exists() && f.isFile && f.length() > 0L) f.absolutePath else null

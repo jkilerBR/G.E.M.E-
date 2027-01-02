@@ -423,7 +423,7 @@ interface PendingSyncDao {
         PendingSyncEntity::class
     ],
     version = 3,
-    exportSchema = false
+    exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun commandRecordDao(): CommandRecordDao

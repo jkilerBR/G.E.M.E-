@@ -10,6 +10,7 @@ sealed interface VoiceIntent {
     data object OpenSettings : VoiceIntent
     data object OpenMemory : VoiceIntent
     data object OpenHistory : VoiceIntent
+    data object OpenBrowser : VoiceIntent
     data object StopSpeakingOrListening : VoiceIntent
     data class ForwardToOrchestrator(val commandText: String) : VoiceIntent
 }
@@ -34,6 +35,7 @@ object VoiceCommandRouter {
             isOpenSettings(norm) -> VoiceIntent.OpenSettings
             isOpenMemory(norm) -> VoiceIntent.OpenMemory
             isOpenHistory(norm) -> VoiceIntent.OpenHistory
+            isOpenBrowser(norm) -> VoiceIntent.OpenBrowser
             else -> VoiceIntent.ForwardToOrchestrator(cleaned)
         }
     }
@@ -73,6 +75,10 @@ object VoiceCommandRouter {
     private fun isOpenHistory(norm: String): Boolean =
         (norm.contains("abr") || norm.contains("mostr") || norm.contains("va para") || norm.contains("ir para")) &&
             norm.contains("historico")
+
+    private fun isOpenBrowser(norm: String): Boolean =
+        (norm.contains("abr") || norm.contains("mostr") || norm.contains("va para") || norm.contains("ir para")) &&
+            (norm.contains("navegador") || norm.contains("browser"))
 
     private fun normalize(input: String): String {
         val decomposed = Normalizer.normalize(input.lowercase(Locale.forLanguageTag("pt-BR")), Normalizer.Form.NFD)

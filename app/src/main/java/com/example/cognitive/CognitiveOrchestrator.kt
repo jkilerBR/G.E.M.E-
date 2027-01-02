@@ -1,5 +1,7 @@
 package com.example.cognitive
 
+import com.example.localai.HybridModelRouter
+import com.example.localai.HybridRouterState
 import com.example.model.ActiveMemorySnapshot
 import com.example.model.ConnectivityStatus
 import com.example.model.PreferredOperationMode
@@ -26,21 +28,18 @@ object CognitiveOrchestrator {
         preferredMode: PreferredOperationMode,
         hasReadyLocalModel: Boolean
     ): RouteDecision {
-        val networkUsable = connectivity == ConnectivityStatus.ONLINE || connectivity == ConnectivityStatus.LIMITED
-        return when (preferredMode) {
-            PreferredOperationMode.OFFLINE_ONLY -> {
-                if (hasReadyLocalModel) RouteDecision.OFFLINE_LOCAL_MODEL else RouteDecision.OFFLINE_MEMORY_ONLY
-            }
-            PreferredOperationMode.ONLINE_ONLY -> {
-                if (networkUsable) RouteDecision.ONLINE_REMOTE else RouteDecision.OFFLINE_MEMORY_ONLY
-            }
-            PreferredOperationMode.AUTO_HYBRID -> {
-                when {
-                    networkUsable -> RouteDecision.ONLINE_REMOTE
-                    hasReadyLocalModel -> RouteDecision.OFFLINE_LOCAL_MODEL
-                    else -> RouteDecision.OFFLINE_MEMORY_ONLY
-                }
-            }
+        val decision = HybridModelRouter.route(
+            connectivity = connectivity,
+            preferredMode = preferredMode,
+            runtimeAvailable = hasReadyLocalModel,
+            hasCompatibleLocalModel = hasReadyLocalModel,
+            resourceLoadAllowed = true
+        )
+        return when (decision.state) {
+            HybridRouterState.ONLINE_REMOTE -> RouteDecision.ONLINE_REMOTE
+            HybridRouterState.OFFLINE_LOCAL -> RouteDecision.OFFLINE_LOCAL_MODEL
+            HybridRouterState.OFFLINE_MEMORY_ONLY,
+            HybridRouterState.MODEL_UNAVAILABLE -> RouteDecision.OFFLINE_MEMORY_ONLY
         }
     }
 

@@ -148,4 +148,11 @@
     <string name="cd_open_source_link">Abrir fonte verificada no navegador</string>
     <string name="web_source_invalid_url">Link inválido ou inseguro bloqueado.</string>
     <string name="web_source_open_error">Nenhum navegador disponível para abrir esta fonte.</string>
+
+    <string name="nav_browser">Navegador</string>
+    <string name="cd_open_browser">Abrir navegador integrado</string>
+    <string name="cd_browser_close">Fechar navegador</string>
+    <string name="cd_browser_go">Acessar endereço ou pesquisar</string>
+    <string name="cd_browser_menu">Mais opções do navegador</string>
+    <string name="browser_address_hint">Endereço HTTPS ou pesquisar…</string>
 </resources>

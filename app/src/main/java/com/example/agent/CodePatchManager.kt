@@ -21,7 +21,8 @@ data class ManagedCodePatch(
     val createdAtMs: Long,
     val status: ManagedPatchStatus,
     val testSummary: String = "Não testado",
-    val backupVersionsByFile: Map<String, String> = emptyMap()
+    val backupVersionsByFile: Map<String, String> = emptyMap(),
+    val preExistingFiles: Set<String> = emptySet()
 )
 
 /**
@@ -46,9 +47,14 @@ class CodePatchManager(
         description: String,
         newContentByFile: Map<String, String>
     ): ManagedCodePatch {
+        val currentFiles = codingAgent.listFiles(projectId).toSet()
+        val preExisting = LinkedHashSet<String>()
         val beforeMap = LinkedHashMap<String, String>()
         val diffBuilder = StringBuilder()
         for ((fileName, after) in newContentByFile) {
+            if (fileName in currentFiles) {
+                preExisting.add(fileName)
+            }
             val before = codingAgent.readFile(projectId, fileName).getOrDefault("")
             beforeMap[fileName] = before
             if (diffBuilder.isNotEmpty()) diffBuilder.appendLine()
@@ -63,7 +69,8 @@ class CodePatchManager(
             afterContentByFile = newContentByFile,
             unifiedDiff = diffBuilder.toString(),
             createdAtMs = System.currentTimeMillis(),
-            status = ManagedPatchStatus.PROPOSED
+            status = ManagedPatchStatus.PROPOSED,
+            preExistingFiles = preExisting
         )
         patches[patch.id] = patch
         return patch
@@ -120,13 +127,27 @@ class CodePatchManager(
     fun rollbackPatch(patchId: String): Result<ManagedCodePatch> {
         val existing = patches[patchId]
             ?: return Result.failure(IllegalArgumentException("Patch '$patchId' não encontrado."))
+        if (existing.status != ManagedPatchStatus.APPLIED) {
+            return Result.failure(
+                IllegalStateException("Rollback bloqueado: apenas patches com status APPLIED podem ser revertidos (status atual: ${existing.status.name}).")
+            )
+        }
         for (fileName in existing.affectedFiles) {
             val backupName = existing.backupVersionsByFile[fileName]
-            if (!backupName.isNullOrBlank()) {
-                codingAgent.restoreVersion(existing.projectId, fileName, backupName)
-            } else {
-                val orig = existing.beforeContentByFile[fileName] ?: ""
-                codingAgent.writeFileWithVersioning(existing.projectId, fileName, orig, allowSensitiveOverwrite = true)
+            when {
+                !backupName.isNullOrBlank() -> {
+                    codingAgent.restoreVersion(existing.projectId, fileName, backupName)
+                        .getOrElse { return Result.failure(it) }
+                }
+                fileName in existing.preExistingFiles -> {
+                    val orig = existing.beforeContentByFile[fileName] ?: ""
+                    codingAgent.writeFileWithVersioning(existing.projectId, fileName, orig, allowSensitiveOverwrite = true)
+                        .getOrElse { return Result.failure(it) }
+                }
+                else -> {
+                    codingAgent.deleteFile(existing.projectId, fileName)
+                        .getOrElse { return Result.failure(it) }
+                }
             }
         }
         val updated = existing.copy(

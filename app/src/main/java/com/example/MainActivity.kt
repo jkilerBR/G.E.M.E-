@@ -58,6 +58,7 @@ import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Icon
@@ -111,6 +112,7 @@ import com.example.model.InputModality
 import com.example.model.ModuleDiagnostic
 import com.example.overlay.OverlayUtils
 import com.example.ui.AssistantViewModel
+import com.example.ui.screens.BrowserScreen
 import com.example.ui.screens.CoreScreen
 import com.example.ui.screens.EvolutionScreen
 import com.example.ui.screens.ImageGenScreen
@@ -145,7 +147,8 @@ private enum class AppDestination(
     PROJECTS("projects", R.string.nav_projects, Icons.Rounded.Code, Icons.Outlined.Code),
     SKILLS("skills", R.string.nav_skills, Icons.Rounded.AutoAwesome, Icons.Outlined.AutoAwesome),
     PERSONA("persona", R.string.nav_persona, Icons.Rounded.Tune, Icons.Outlined.Tune),
-    IMAGE("image", R.string.nav_image, Icons.Rounded.AutoAwesome, Icons.Outlined.AutoAwesome, showInPrimaryNav = false)
+    IMAGE("image", R.string.nav_image, Icons.Rounded.AutoAwesome, Icons.Outlined.AutoAwesome, showInPrimaryNav = false),
+    BROWSER("browser", R.string.nav_browser, Icons.Rounded.Public, Icons.Rounded.Public, showInPrimaryNav = false)
 }
 
 class MainActivity : ComponentActivity() {
@@ -190,6 +193,8 @@ private fun DarkAssistantApp(
     val coreState by viewModel.coreState.collectAsStateWithLifecycle()
     val imageStudioState by viewModel.imageStudioState.collectAsStateWithLifecycle()
     val pendingImageNav by viewModel.pendingImageNavigation.collectAsStateWithLifecycle()
+    val browserUiState by viewModel.browserUiState.collectAsStateWithLifecycle()
+    val pendingBrowserNav by viewModel.pendingBrowserNavigation.collectAsStateWithLifecycle()
     val personaSettings by viewModel.personaSettings.collectAsStateWithLifecycle()
     val historyEntries by viewModel.historyEntries.collectAsStateWithLifecycle()
     val memoryEntries by viewModel.memoryEntries.collectAsStateWithLifecycle()
@@ -250,6 +255,12 @@ private fun DarkAssistantApp(
             viewModel.consumeImageNavigation()
         }
     }
+    LaunchedEffect(pendingBrowserNav) {
+        if (pendingBrowserNav) {
+            currentDestination = AppDestination.BROWSER
+            viewModel.consumeBrowserNavigation()
+        }
+    }
     var hasMicPermission by remember {
         mutableStateOf(
             ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
@@ -266,6 +277,7 @@ private fun DarkAssistantApp(
             "persona" -> currentDestination = AppDestination.PERSONA
             "memory" -> currentDestination = AppDestination.MEMORY
             "history" -> currentDestination = AppDestination.MEMORY
+            "browser" -> currentDestination = AppDestination.BROWSER
         }
         if (voiceNavEvent != null) viewModel.consumeVoiceNavEvent()
     }
@@ -577,6 +589,8 @@ private fun DarkAssistantApp(
                                     OverlayUtils.launchAssistantOverlay(context, autoListen = false)
                                 },
                                 onOpenImageStudio = { currentDestination = AppDestination.IMAGE },
+                                onOpenBrowser = { currentDestination = AppDestination.BROWSER },
+                                onOpenWebUrl = { url -> viewModel.openUrlInIntegratedBrowser(url) },
                                 onReplaySpeech = viewModel::speakText,
                                 onRetryLast = viewModel::retryLastCommand,
                                 onDismissExchange = viewModel::dismissLatestExchange,
@@ -695,6 +709,12 @@ private fun DarkAssistantApp(
                             onGenerateClick = { viewModel.generateImage() },
                             onSelectRecent = viewModel::selectRecentImage,
                             onShowMessage = showMessage
+                        )
+
+                        AppDestination.BROWSER -> BrowserScreen(
+                            uiState = browserUiState,
+                            browserManager = viewModel.browserManager,
+                            onCloseBrowser = { currentDestination = AppDestination.CORE }
                         )
 
                         AppDestination.PERSONA -> PersonaScreen(

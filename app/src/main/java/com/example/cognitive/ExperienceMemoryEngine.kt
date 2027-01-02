@@ -53,20 +53,35 @@ class ExperienceMemoryEngine(private val db: AppDatabase) {
         }
         val title = "Experiência [$scopeTag]: ${record.problem.take(64)}"
         val key = MemoryCompression.dedupKey("EXPERIENCE", "$scopeTag|${record.problem}")
-        db.memoryEntryDao().insert(
-            MemoryEntryEntity(
-                type = "EXPERIENCE",
-                title = title,
-                content = content,
-                source = "EMS",
-                createdAtMs = record.timestampMs,
-                updatedAtMs = record.timestampMs,
-                layer = "LONG_TERM",
-                confidence = if (!record.errors.isNullOrBlank()) "VERIFIED" else "CONFIRMED",
-                importance = 4,
-                dedupKey = key
+        val dao = db.memoryEntryDao()
+        val existing = dao.findByDedupKey(key)
+        val confidence = if (!record.errors.isNullOrBlank()) "VERIFIED" else "CONFIRMED"
+        if (existing != null) {
+            dao.update(
+                existing.copy(
+                    title = title,
+                    content = content,
+                    confidence = confidence,
+                    updatedAtMs = record.timestampMs
+                )
             )
-        )
+            existing.id
+        } else {
+            dao.insert(
+                MemoryEntryEntity(
+                    type = "EXPERIENCE",
+                    title = title,
+                    content = content,
+                    source = "EMS",
+                    createdAtMs = record.timestampMs,
+                    updatedAtMs = record.timestampMs,
+                    layer = "LONG_TERM",
+                    confidence = confidence,
+                    importance = 4,
+                    dedupKey = key
+                )
+            )
+        }
     }
 
     suspend fun findRelevantExperiences(
@@ -83,9 +98,13 @@ class ExperienceMemoryEngine(private val db: AppDatabase) {
         val targetScope = projectScope?.trim()?.takeIf { it.isNotBlank() }?.let { normalizeQuery(it) }
         all.mapNotNull { entry ->
             val normText = normalizeQuery("${entry.title} ${entry.content}")
-            // Prevent cross-project bleed when a project scope is requested.
-            if (targetScope != null && normText.contains("escopo:") && !normText.contains(targetScope)) {
-                return@mapNotNull null
+            // Prevent cross-project bleed while still including GLOBAL experiences.
+            if (targetScope != null) {
+                val isGlobal = normText.contains("escopo: global")
+                val matchesScope = normText.contains("escopo: $targetScope")
+                if (normText.contains("escopo:") && !isGlobal && !matchesScope) {
+                    return@mapNotNull null
+                }
             }
             val hits = if (tokens.isEmpty()) 1 else tokens.count { normText.contains(it) }
             if (hits > 0) entry to hits else null

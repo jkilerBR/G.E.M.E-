@@ -70,7 +70,7 @@ class McpConnectorRegistry {
             return Result.failure(SecurityException("Conectores MCP exigem HTTPS."))
         }
         val host = parsed.host.orEmpty()
-        if (host.isBlank() || WebResearchEngine.isBlockedLocalHost(host)) {
+        if (host.isBlank() || WebResearchEngine.isBlockedLocalHost(host, failClosedOnDnsError = false)) {
             return Result.failure(SecurityException("Endpoint MCP bloqueado por proteção SSRF ($host)."))
         }
 

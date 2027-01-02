@@ -74,6 +74,7 @@ class SelfEvaluationEngine {
         val passed = report.finalPhase == AgentPhase.RESULT &&
             hasRealEvidence &&
             incompleteSteps.isEmpty() &&
+            errors.isEmpty() &&
             missingTools.isEmpty() &&
             missingFiles.isEmpty()
 
@@ -81,6 +82,7 @@ class SelfEvaluationEngine {
             passed -> "Aprovado com evidência real de ${evidence.size} execução(ões) de ferramenta."
             report.finalPhase == AgentPhase.BLOCKED_PERMISSION -> "Inconclusivo: bloqueado por política de permissão."
             !hasRealEvidence -> "Não comprovado: nenhuma ferramenta concluiu com evidência verificável."
+            errors.isNotEmpty() -> "Reprovado: ${errors.size} erro(s) registrado(s) na execução (${incompleteSteps.size} etapa(s) incompleta(s))."
             else -> "Parcial ou falhou: ${incompleteSteps.size} etapa(s) incompleta(s), ${errors.size} erro(s)."
         }
 

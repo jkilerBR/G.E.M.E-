@@ -7,6 +7,9 @@ import android.content.Intent
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -127,6 +130,8 @@ fun CoreScreen(
     onOpenGoogleAssistant: () -> Unit,
     onOpenOverlay: () -> Unit,
     onOpenImageStudio: () -> Unit = {},
+    onOpenBrowser: () -> Unit = {},
+    onOpenWebUrl: ((String) -> Unit)? = null,
     onReplaySpeech: (String) -> Unit,
     onRetryLast: () -> Unit,
     onDismissExchange: () -> Unit,
@@ -214,8 +219,17 @@ fun CoreScreen(
             maxHeight < 700.dp -> if (hasExchange) 136.dp else 248.dp
             else -> if (hasExchange) 148.dp else 276.dp
         }
-        val adaptiveHoloHeight = (baseHoloHeight * uiConfig.holoScale.multiplier)
-            .coerceIn(100.dp, (maxHeight - 200.dp).coerceAtLeast(136.dp))
+        val targetHoloHeight = (baseHoloHeight * uiConfig.holoScale.multiplier)
+            .coerceIn(96.dp, (maxHeight - 200.dp).coerceAtLeast(136.dp))
+        val adaptiveHoloHeight by animateDpAsState(
+            targetValue = targetHoloHeight,
+            animationSpec = if (personaSettings.reducedMotion) {
+                tween(0)
+            } else {
+                spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow)
+            },
+            label = "neural_core_stage_height"
+        )
 
         Box(
             modifier = Modifier
@@ -312,6 +326,14 @@ fun CoreScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(0.dp)
                 ) {
+                    HeaderGlassIconButton(
+                        icon = Icons.Rounded.Public,
+                        contentDescription = stringResource(R.string.cd_open_browser),
+                        tint = HoloCyanSoft,
+                        borderTint = Color.Transparent,
+                        onClick = onOpenBrowser,
+                        testTag = "open_browser_button"
+                    )
                     HeaderGlassIconButton(
                         icon = Icons.Rounded.Image,
                         contentDescription = stringResource(R.string.nav_image),
@@ -595,7 +617,13 @@ fun CoreScreen(
                     Spacer(modifier = Modifier.height(10.dp))
                     ResponseCard(
                         entry = exchange,
-                        onOpenUrl = { url -> openSafeWebUrl(context, url, onShowMessage) },
+                        onOpenUrl = { url ->
+                            if (onOpenWebUrl != null) {
+                                onOpenWebUrl(url)
+                            } else {
+                                openSafeWebUrl(context, url, onShowMessage)
+                            }
+                        },
                         onReplaySpeech = { onReplaySpeech(exchange.aiText) },
                         onCopy = {
                             copyToClipboard(context, exchange.aiText)
