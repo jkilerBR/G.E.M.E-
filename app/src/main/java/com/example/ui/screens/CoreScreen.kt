@@ -83,6 +83,8 @@ import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import coil.compose.AsyncImage
 import com.example.R
+import com.example.agent.OperationalTrace
+import com.example.agent.PipelineStage
 import com.example.model.AssistantStatus
 import com.example.model.ChatEntry
 import com.example.model.ConnectivityStatus
@@ -108,6 +110,8 @@ import com.example.ui.theme.HoloCyanSoft
 import com.example.ui.theme.HoloViolet
 import com.example.ui.theme.HoloVioletBright
 import com.example.ui.theme.LocalAdaptiveUiConfig
+import com.example.voice.ActiveListeningState
+import com.example.voice.VoiceAssistantTelemetry
 
 @Composable
 fun CoreScreen(
@@ -136,6 +140,8 @@ fun CoreScreen(
     recentHistory: List<ChatEntry> = emptyList(),
     activeModelLabel: String = "Gemini Online",
     availableRamLabel: String = "",
+    voiceTelemetry: VoiceAssistantTelemetry = VoiceAssistantTelemetry(),
+    operationalTrace: OperationalTrace? = null,
     onOpenHistory: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -166,20 +172,25 @@ fun CoreScreen(
         label = "core_backdrop_tint"
     )
     val themeAccent = MaterialTheme.colorScheme.tertiary
+    val wakeState = voiceTelemetry.state
     val executionStateLabel = when {
-        uiState.status == AssistantStatus.ERROR -> "ERRO"
-        uiState.status == AssistantStatus.LISTENING -> "OUVINDO"
-        uiState.status == AssistantStatus.THINKING || uiState.status == AssistantStatus.EXECUTING -> "PROCESSANDO"
-        uiState.status == AssistantStatus.SPEAKING -> "RESPONDENDO"
+        uiState.status == AssistantStatus.ERROR || wakeState == ActiveListeningState.ERROR -> "ERRO"
+        wakeState == ActiveListeningState.WAKE_WORD_DETECTED -> "ATIVADO"
+        uiState.status == AssistantStatus.LISTENING || wakeState == ActiveListeningState.LISTENING_COMMAND -> "OUVINDO"
+        uiState.status == AssistantStatus.THINKING || uiState.status == AssistantStatus.EXECUTING || wakeState == ActiveListeningState.PROCESSING -> "PROCESSANDO"
+        uiState.status == AssistantStatus.SPEAKING || wakeState == ActiveListeningState.RESPONDING -> "RESPONDENDO"
+        wakeState == ActiveListeningState.RETURNING_TO_STANDBY -> "RETORNANDO"
+        wakeState == ActiveListeningState.WAITING_FOR_WAKE_WORD -> "AGUARDANDO “ASSISTENTE”"
         isOffline -> "OFFLINE"
         else -> "REPOUSO"
     }
     val executionStateColor = when (executionStateLabel) {
         "ERRO" -> ErrorCoral
-        "OUVINDO" -> HoloCyan
+        "ATIVADO", "OUVINDO" -> HoloCyan
         "PROCESSANDO" -> HoloVioletBright
         "RESPONDENDO" -> ElectricBlueBright
-        "OFFLINE" -> AmberWarning
+        "AGUARDANDO “ASSISTENTE”" -> EmeraldOnline
+        "RETORNANDO", "OFFLINE" -> AmberWarning
         else -> EmeraldOnline
     }
 
@@ -507,6 +518,7 @@ fun CoreScreen(
                     showOrbitalRings = uiConfig.showOrbitalRings,
                     showScanline = uiConfig.showScanline,
                     isOffline = isOffline,
+                    activeListeningState = wakeState,
                     onClick = {
                         if (uiState.status == AssistantStatus.LISTENING ||
                             uiState.status == AssistantStatus.SPEAKING ||
@@ -522,17 +534,21 @@ fun CoreScreen(
                 Spacer(modifier = Modifier.height(8.dp))
 
                 AnimatedContent(
-                    targetState = Triple(uiState.status, uiState.partialTranscript, uiState.searchStatusLabel),
+                    targetState = Triple(uiState.status, uiState.partialTranscript, Pair(uiState.searchStatusLabel, wakeState)),
                     transitionSpec = { fadeIn() togetherWith fadeOut() },
                     label = "holo_subtitle"
-                ) { (status, partial, searchStatus) ->
+                ) { (status, partial, extra) ->
+                    val (searchStatus, activeWake) = extra
                     val subtitleText = when {
                         status == AssistantStatus.LISTENING && partial.isNotBlank() -> "“$partial”"
-                        status == AssistantStatus.LISTENING -> "Ouvindo…"
+                        status == AssistantStatus.LISTENING || activeWake == ActiveListeningState.LISTENING_COMMAND -> "Ouvindo comando…"
+                        activeWake == ActiveListeningState.WAKE_WORD_DETECTED -> "“ASSISTENTE” detectado!"
                         status == AssistantStatus.THINKING && !searchStatus.isNullOrBlank() -> searchStatus
-                        status == AssistantStatus.THINKING -> "Processando…"
+                        status == AssistantStatus.THINKING || activeWake == ActiveListeningState.PROCESSING -> "Processando…"
                         status == AssistantStatus.EXECUTING -> "Executando…"
-                        status == AssistantStatus.SPEAKING -> "Respondendo…"
+                        status == AssistantStatus.SPEAKING || activeWake == ActiveListeningState.RESPONDING -> "Respondendo…"
+                        activeWake == ActiveListeningState.RETURNING_TO_STANDBY -> "Retornando ao repouso…"
+                        activeWake == ActiveListeningState.WAITING_FOR_WAKE_WORD -> "Diga “ASSISTENTE” • MIC ATIVO"
                         status == AssistantStatus.ERROR -> "Não foi possível responder agora."
                         isOffline -> "Modo offline • memória local disponível"
                         else -> "Toque no núcleo para falar"
@@ -569,6 +585,11 @@ fun CoreScreen(
                         .fillMaxWidth()
                         .padding(horizontal = 28.dp)
                 )
+
+                if (operationalTrace != null && operationalTrace.stage != PipelineStage.IDLE) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    OperationalExecutionPanel(trace = operationalTrace)
+                }
 
                 uiState.latestExchange?.let { exchange ->
                     Spacer(modifier = Modifier.height(10.dp))
@@ -1140,3 +1161,93 @@ private fun copyToClipboard(context: Context, text: String) {
         clipboard?.setPrimaryClip(ClipData.newPlainText("ASSISTENTE", text))
     }
 }
+
+@Composable
+private fun OperationalExecutionPanel(
+    trace: OperationalTrace,
+    modifier: Modifier = Modifier
+) {
+    val accentColor = when {
+        trace.stage == PipelineStage.ERROR || !trace.errorMessage.isNullOrBlank() -> ErrorCoral
+        trace.isOffline -> AmberWarning
+        trace.stage == PipelineStage.MEMORY_UPDATE || trace.stage == PipelineStage.RESPONSE -> EmeraldOnline
+        else -> HoloCyan
+    }
+    Surface(
+        color = DeepSpaceSurface.copy(alpha = 0.88f),
+        shape = RoundedCornerShape(12.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 4.dp)
+            .border(1.dp, accentColor.copy(alpha = 0.38f), RoundedCornerShape(12.dp))
+            .testTag("core_execution_panel")
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Etapa: ${trace.stage.label}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = accentColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                val modeTag = if (trace.isOffline) "OFFLINE" else "ONLINE"
+                Text(
+                    text = buildString {
+                        if (trace.modelLabel.isNotBlank()) append("${trace.modelLabel} • ")
+                        append(modeTag)
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (!trace.activeTool.isNullOrBlank()) {
+                Text(
+                    text = "Ferramenta: ${trace.activeTool}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = HoloCyan,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (trace.memoryCitations.isNotEmpty()) {
+                Text(
+                    text = "Memórias: ${trace.memoryCitations.take(4).joinToString(", ")}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (!trace.resultSummary.isNullOrBlank()) {
+                Text(
+                    text = trace.resultSummary,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (!trace.errorMessage.isNullOrBlank()) {
+                Text(
+                    text = "Erro: ${trace.errorMessage}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = ErrorCoral,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+

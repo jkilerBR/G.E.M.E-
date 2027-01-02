@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.model.AssistantStatus
 import com.example.model.HologramReaction
+import com.example.voice.ActiveListeningState
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -64,35 +65,39 @@ fun GemeHologram(
     reaction: HologramReaction = HologramReaction.NEUTRAL,
     showOrbitalRings: Boolean = true,
     showScanline: Boolean = true,
-    isOffline: Boolean = false
+    isOffline: Boolean = false,
+    activeListeningState: ActiveListeningState = ActiveListeningState.DISABLED
 ) {
     val compact = stageHeight < 185.dp
     val effectiveReaction = when {
         reaction != HologramReaction.NEUTRAL -> reaction
-        status == AssistantStatus.ERROR -> HologramReaction.ANGRY
-        status == AssistantStatus.THINKING -> HologramReaction.THINKING
+        status == AssistantStatus.ERROR || activeListeningState == ActiveListeningState.ERROR -> HologramReaction.ANGRY
+        status == AssistantStatus.THINKING || activeListeningState == ActiveListeningState.PROCESSING -> HologramReaction.THINKING
         else -> HologramReaction.NEUTRAL
     }
 
     val targetPrimary = when {
-        status == AssistantStatus.ERROR -> Color(0xFFF87171)
-        isOffline && status == AssistantStatus.IDLE -> Color(0xFFFBBF24)
-        status == AssistantStatus.LISTENING -> Color(0xFF22D3EE)
-        status == AssistantStatus.SPEAKING -> Color(0xFF60A5FA)
+        status == AssistantStatus.ERROR || activeListeningState == ActiveListeningState.ERROR -> Color(0xFFF87171)
+        activeListeningState == ActiveListeningState.WAKE_WORD_DETECTED -> Color(0xFF67E8F9)
+        isOffline && status == AssistantStatus.IDLE && activeListeningState == ActiveListeningState.DISABLED -> Color(0xFFFBBF24)
+        status == AssistantStatus.LISTENING || activeListeningState == ActiveListeningState.LISTENING_COMMAND -> Color(0xFF22D3EE)
+        activeListeningState == ActiveListeningState.WAITING_FOR_WAKE_WORD -> Color(0xFF38BDF8)
+        status == AssistantStatus.SPEAKING || activeListeningState == ActiveListeningState.RESPONDING -> Color(0xFF60A5FA)
         effectiveReaction == HologramReaction.NEUTRAL -> CORE_CYAN
         else -> lerp(CORE_CYAN, effectiveReaction.secondaryColor, 0.72f)
     }
     val targetAccent = when {
-        status == AssistantStatus.ERROR -> Color(0xFFEF4444)
-        isOffline && status == AssistantStatus.IDLE -> Color(0xFF64748B)
-        status == AssistantStatus.THINKING -> Color(0xFF8B5CF6)
-        status == AssistantStatus.SPEAKING -> Color(0xFF2563EB)
+        status == AssistantStatus.ERROR || activeListeningState == ActiveListeningState.ERROR -> Color(0xFFEF4444)
+        activeListeningState == ActiveListeningState.WAKE_WORD_DETECTED -> Color(0xFF22D3EE)
+        isOffline && status == AssistantStatus.IDLE && activeListeningState == ActiveListeningState.DISABLED -> Color(0xFF64748B)
+        status == AssistantStatus.THINKING || activeListeningState == ActiveListeningState.PROCESSING -> Color(0xFF8B5CF6)
+        status == AssistantStatus.SPEAKING || activeListeningState == ActiveListeningState.RESPONDING -> Color(0xFF2563EB)
         effectiveReaction == HologramReaction.NEUTRAL -> CORE_VIOLET
         else -> lerp(CORE_VIOLET, effectiveReaction.accentColor, 0.65f)
     }
 
-    val primaryColor by animateColorAsState(targetPrimary, tween(420), label = "core_primary")
-    val accentColor by animateColorAsState(targetAccent, tween(420), label = "core_accent")
+    val primaryColor by animateColorAsState(targetPrimary, tween(380), label = "core_primary")
+    val accentColor by animateColorAsState(targetAccent, tween(380), label = "core_accent")
 
     val breath: Float
     val orbit: Float
@@ -110,9 +115,11 @@ fun GemeHologram(
             animationSpec = infiniteRepeatable(
                 animation = tween(
                     durationMillis = when {
-                        status == AssistantStatus.SPEAKING -> 900
+                        activeListeningState == ActiveListeningState.WAKE_WORD_DETECTED -> 600
+                        status == AssistantStatus.SPEAKING || activeListeningState == ActiveListeningState.RESPONDING -> 880
                         status == AssistantStatus.EXECUTING -> 1200
-                        status == AssistantStatus.THINKING -> 1650
+                        status == AssistantStatus.THINKING || activeListeningState == ActiveListeningState.PROCESSING -> 1600
+                        activeListeningState == ActiveListeningState.WAITING_FOR_WAKE_WORD -> 2800
                         isOffline && status == AssistantStatus.IDLE -> 5200
                         else -> 3600
                     },
@@ -129,7 +136,7 @@ fun GemeHologram(
                 animation = tween(
                     durationMillis = when {
                         status == AssistantStatus.EXECUTING -> 3800
-                        status == AssistantStatus.THINKING -> 5200
+                        status == AssistantStatus.THINKING || activeListeningState == ActiveListeningState.PROCESSING -> 4600
                         isOffline && status == AssistantStatus.IDLE -> 22000
                         else -> 15000
                     },
@@ -144,7 +151,12 @@ fun GemeHologram(
             targetValue = 1f,
             animationSpec = infiniteRepeatable(
                 animation = tween(
-                    durationMillis = if (status == AssistantStatus.LISTENING) 1300 else 2900,
+                    durationMillis = when {
+                        activeListeningState == ActiveListeningState.WAKE_WORD_DETECTED -> 750
+                        status == AssistantStatus.LISTENING || activeListeningState == ActiveListeningState.LISTENING_COMMAND -> 1250
+                        activeListeningState == ActiveListeningState.WAITING_FOR_WAKE_WORD -> 3400
+                        else -> 2900
+                    },
                     easing = LinearEasing
                 ),
                 repeatMode = RepeatMode.Restart
@@ -176,10 +188,14 @@ fun GemeHologram(
             val center = Offset(size.width * 0.5f, size.height * 0.5f)
             val minDim = size.minDimension
             val breathWave = sin(breath * 2.0 * PI).toFloat()
-            val voiceBoost = when (status) {
-                AssistantStatus.LISTENING -> (rmsDb * 0.14f).coerceIn(0f, 0.14f)
-                AssistantStatus.SPEAKING -> abs(breathWave) * 0.09f
-                AssistantStatus.EXECUTING -> 0.08f
+            val voiceBoost = when {
+                activeListeningState == ActiveListeningState.WAKE_WORD_DETECTED -> 0.16f
+                status == AssistantStatus.LISTENING || activeListeningState == ActiveListeningState.LISTENING_COMMAND ->
+                    (rmsDb * 0.15f).coerceIn(0f, 0.15f)
+                status == AssistantStatus.SPEAKING || activeListeningState == ActiveListeningState.RESPONDING ->
+                    abs(breathWave) * 0.10f
+                activeListeningState == ActiveListeningState.WAITING_FOR_WAKE_WORD -> 0.03f
+                status == AssistantStatus.EXECUTING -> 0.08f
                 else -> 0f
             }
 
@@ -199,14 +215,26 @@ fun GemeHologram(
                 center = center
             )
 
-            // 2. Acoustic ripples during LISTENING / SPEAKING / EXECUTING
-            if (!reducedMotion && (status == AssistantStatus.LISTENING || status == AssistantStatus.SPEAKING || status == AssistantStatus.EXECUTING)) {
-                val ringCount = if (compact) 1 else 2
+            // 2. Acoustic ripples for wake-word standby, wake expansion, listening, speaking, executing
+            val showRipples = status == AssistantStatus.LISTENING ||
+                status == AssistantStatus.SPEAKING ||
+                status == AssistantStatus.EXECUTING ||
+                activeListeningState == ActiveListeningState.WAITING_FOR_WAKE_WORD ||
+                activeListeningState == ActiveListeningState.WAKE_WORD_DETECTED ||
+                activeListeningState == ActiveListeningState.LISTENING_COMMAND ||
+                activeListeningState == ActiveListeningState.RESPONDING
+            if (!reducedMotion && showRipples) {
+                val ringCount = when {
+                    compact -> 1
+                    activeListeningState == ActiveListeningState.WAITING_FOR_WAKE_WORD -> 1
+                    else -> 2
+                }
+                val alphaScale = if (activeListeningState == ActiveListeningState.WAITING_FOR_WAKE_WORD) 0.16f else 0.28f
                 for (i in 0 until ringCount) {
                     val rp = (pulse + i * 0.5f) % 1f
                     drawCircle(
-                        color = primaryColor.copy(alpha = (1f - rp) * (0.28f + voiceBoost)),
-                        radius = minDim * (0.21f + rp * (0.26f + voiceBoost * 0.4f)),
+                        color = primaryColor.copy(alpha = (1f - rp) * (alphaScale + voiceBoost)),
+                        radius = minDim * (0.21f + rp * (0.26f + voiceBoost * 0.42f)),
                         center = center,
                         style = Stroke(width = (1.3f - rp * 0.7f).dp.toPx())
                     )

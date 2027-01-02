@@ -43,16 +43,15 @@ interface LocalInferenceEngine {
  */
 class AndroidLocalInferenceAdapter : LocalInferenceEngine {
     override val isRuntimeAvailable: Boolean = runCatching {
-        Class.forName("com.google.mediapipe.tasks.genai.llminference.LlmInference")
-        true
+        javaClass.classLoader?.getResource("com/google/ai/edge/litertlm/Engine.class") != null
     }.getOrDefault(false)
 
     override val runtimeDescription: String
         get() = if (isRuntimeAvailable) {
-            "Runtime MediaPipe LLM Inference detectado."
+            "Runtime LiteRT-LM 0.21.0 integrado (suporta modelos .litertlm arm64-v8a / x86_64 sem internet)."
         } else {
-            "Nenhum motor nativo de inferência LLM (LiteRT-LM / llama.cpp / MediaPipe GenAI) está empacotado neste APK. " +
-                "O gerenciamento de arquivos de modelo (.gguf / .task / .tflite) e a recuperação de memória local funcionam integralmente offline."
+            "Nenhum motor nativo de inferência LLM (LiteRT-LM / llama.cpp / MediaPipe GenAI) está empacotado neste ambiente. " +
+                "O gerenciamento de arquivos de modelo e a recuperação de memória local funcionam integralmente offline."
         }
 
     override suspend fun generate(prompt: String, model: LocalModelItem): LocalInferenceResult {
@@ -60,7 +59,7 @@ class AndroidLocalInferenceAdapter : LocalInferenceEngine {
             return LocalInferenceResult.RuntimeUnavailable(runtimeDescription)
         }
         return LocalInferenceResult.RuntimeUnavailable(
-            "Integração de pesos locais para ${model.displayName} aguarda inicialização nativa."
+            "Use LocalLanguageModelEngine.generateStreaming() com o arquivo .litertlm instalado para '${model.displayName}'."
         )
     }
 }

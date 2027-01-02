@@ -24,7 +24,8 @@ enum class NetworkUsageCategory(
     WEB_SEARCH("Pesquisa Web", isEstimatedPayload = false),
     IMAGE_GEN("Geração de Imagens", isEstimatedPayload = false),
     CLOUD_SYNC("Nuvem (Firestore)", isEstimatedPayload = true),
-    UPDATES("Atualizações GitHub", isEstimatedPayload = false)
+    UPDATES("Atualizações GitHub", isEstimatedPayload = false),
+    MODEL_DOWNLOAD("Download de Modelos", isEstimatedPayload = false)
 }
 
 data class CategoryUsageTotals(

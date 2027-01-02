@@ -11,6 +11,7 @@ import com.example.model.AdaptiveUiConfig
 import com.example.model.PersonaArchetype
 import com.example.model.PersonaSettings
 import com.example.model.SarcasmLevel
+import com.example.voice.VoiceAssistantSettings
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -30,6 +31,7 @@ class PersonaPreferences(private val context: Context) {
         val UI_CONFIG_PREVIOUS_JSON = stringPreferencesKey("adaptive_ui_config_prev_json")
         val PERSONALITY_PROFILE_JSON = stringPreferencesKey("adaptive_personality_profile_json")
         val DISABLED_SKILLS_CSV = stringPreferencesKey("disabled_skills_csv")
+        val VOICE_ASSISTANT_SETTINGS_JSON = stringPreferencesKey("voice_assistant_settings_json")
     }
 
     val settingsFlow: Flow<PersonaSettings> = context.personaDataStore.data.map { prefs ->
@@ -182,6 +184,17 @@ class PersonaPreferences(private val context: Context) {
                 .toMutableSet()
             if (enabled) current.remove(skillId) else current.add(skillId)
             prefs[Keys.DISABLED_SKILLS_CSV] = current.joinToString(",")
+        }
+    }
+
+    val voiceAssistantSettingsFlow: Flow<VoiceAssistantSettings> = context.personaDataStore.data.map { prefs ->
+        VoiceAssistantSettings.fromJsonString(prefs[Keys.VOICE_ASSISTANT_SETTINGS_JSON])
+            ?: VoiceAssistantSettings()
+    }
+
+    suspend fun saveVoiceAssistantSettings(settings: VoiceAssistantSettings) {
+        context.personaDataStore.edit { prefs ->
+            prefs[Keys.VOICE_ASSISTANT_SETTINGS_JSON] = settings.toJsonString()
         }
     }
 }

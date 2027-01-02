@@ -9,9 +9,42 @@ import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.BuildConfig
+import com.example.agent.AgentRunReport
+import com.example.agent.AgenticReasoningEngine
+import com.example.agent.AutonomousDebuggingEngine
+import com.example.agent.CodePatchManager
+import com.example.agent.CodingAgentEngine
+import com.example.agent.FunctionCallingEngine
+import com.example.agent.ImprovementProposal
+import com.example.agent.LocalRagEngine
+import com.example.agent.McpConnectorRegistry
+import com.example.agent.MultiAgentAutonomyMode
+import com.example.agent.MultiAgentOrchestrationEngine
+import com.example.agent.MultiAgentRunState
+import com.example.agent.OperationalTrace
+import com.example.agent.PersistentTaskManager
+import com.example.agent.PipelineStage
+import com.example.agent.ProjectContextIndexer
+import com.example.agent.SelfEvaluationEngine
+import com.example.agent.SelfImprovementEngine
+import com.example.agent.WebResearchEngine
+import com.example.cognitive.ExperienceMemoryEngine
+import com.example.localai.HybridModelRouter
+import com.example.localai.HybridRouterState
+import com.example.localai.LocalEngineStatus
+import com.example.localai.LocalInferenceResourceManager
+import com.example.localai.LocalLanguageModelEngine
+import com.example.localai.LocalModelManager
+import com.example.localai.LocalResourceSnapshot
+import com.example.localai.LocalStreamResult
+import com.example.localai.ModelCatalogEntry
+import com.example.localai.ModelDownloadProgress
+import com.example.voice.NaturalVoiceConversationEngine
+import com.example.voice.VoiceBargeInMonitor
 import com.example.ai.DarkAiRepository
 import com.example.ai.FreeImageRateLimitException
 import com.example.ai.FreeImageRepository
+import com.example.ai.LiveWebSearchClient
 import com.example.cloud.AppUpdateUiState
 import com.example.cloud.CloudAccountState
 import com.example.cloud.CloudSyncRepository
@@ -85,7 +118,13 @@ import com.example.model.WebKnowledgeItem
 import com.example.model.detectHologramReaction
 import com.example.skills.GemeSkillsEngine
 import com.example.skills.SystemMaintenanceEngine
+import com.example.voice.AvailableVoiceOption
+import com.example.voice.VoiceAssistantSettings
+import com.example.voice.VoiceAssistantTelemetry
+import com.example.voice.VoiceCommandRouter
 import com.example.voice.VoiceController
+import com.example.voice.VoiceIntent
+import com.example.voice.VoiceSensitivity
 import com.google.firebase.ai.type.Content
 import com.google.firebase.ai.type.content
 import kotlinx.coroutines.CancellationException
@@ -182,6 +221,67 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
     private val taskEngine = AutonomousTaskEngine(db)
     private val backupManager = MemoryBackupManager(db)
 
+    // ASSISTENTE AI 3.0 Agentic Engines (reusing shared core services — zero duplicate models)
+    private val liveWebSearchClient = LiveWebSearchClient(networkUsageTracker)
+    private val codingAgent = CodingAgentEngine(developmentEngine)
+    private val ragEngine = LocalRagEngine(db)
+    private val webResearchEngine = WebResearchEngine(liveWebSearchClient, networkUsageTracker)
+    val functionCallingEngine = FunctionCallingEngine(
+        db = db,
+        codingAgent = codingAgent,
+        ragEngine = ragEngine,
+        cognitiveMemory = cognitiveMemory,
+        webSearchClient = liveWebSearchClient,
+        webResearch = webResearchEngine,
+        skillsEngine = skillsEngine,
+        offlineEngine = offlineEngine
+    )
+    private val reasoningEngine = AgenticReasoningEngine(functionCallingEngine)
+    private val selfImprovementEngine = SelfImprovementEngine(db, codingAgent)
+
+    // ASSISTENTE AI 3.2 Real Local Intelligence Engine (LiteRT-LM 0.21.0)
+    val localResourceManager = LocalInferenceResourceManager(application)
+    val localLlmEngine = LocalLanguageModelEngine(application, localResourceManager)
+    val localModelManager = LocalModelManager(application, db, networkUsageTracker)
+
+    val localResourceSnapshot: StateFlow<LocalResourceSnapshot> = localResourceManager.snapshot
+    val localEngineStatus: StateFlow<LocalEngineStatus> = localLlmEngine.status
+    val localLoadedModelName: StateFlow<String?> = localLlmEngine.loadedModelName
+    val localEngineLastError: StateFlow<String?> = localLlmEngine.lastError
+    val modelDownloadProgress: StateFlow<ModelDownloadProgress> = localModelManager.downloadProgress
+
+    // ASSISTENTE AI 3.3 / 3.4 / 3.5 / 4.0 Engines
+    val voiceConversationEngine = NaturalVoiceConversationEngine()
+    val codePatchManager = CodePatchManager(codingAgent)
+    val debuggingEngine = AutonomousDebuggingEngine(codingAgent, codePatchManager)
+    val projectIndexer = ProjectContextIndexer(codingAgent)
+    val experienceMemoryEngine = ExperienceMemoryEngine(db)
+    val multiAgentEngine = MultiAgentOrchestrationEngine(reasoningEngine, functionCallingEngine)
+    val multiAgentState: StateFlow<MultiAgentRunState> = multiAgentEngine.state
+
+    // ASSISTENTE AI 4.1 Autonomous Extensions (reuse existing Room DB & engines)
+    val persistentTaskManager = PersistentTaskManager(db)
+    val selfEvaluationEngine = SelfEvaluationEngine()
+    val mcpConnectorRegistry = McpConnectorRegistry()
+
+    private val _hybridRouterState = MutableStateFlow(HybridRouterState.ONLINE_REMOTE)
+    val hybridRouterState: StateFlow<HybridRouterState> = _hybridRouterState.asStateFlow()
+
+    private val _operationalTrace = MutableStateFlow(OperationalTrace())
+    val operationalTrace: StateFlow<OperationalTrace> = _operationalTrace.asStateFlow()
+
+    private val _agentLastReport = MutableStateFlow<AgentRunReport?>(null)
+    val agentLastReport: StateFlow<AgentRunReport?> = _agentLastReport.asStateFlow()
+
+    private val _improvementProposals = MutableStateFlow<List<ImprovementProposal>>(emptyList())
+    val improvementProposals: StateFlow<List<ImprovementProposal>> = _improvementProposals.asStateFlow()
+
+    private val _voiceNavEvent = MutableStateFlow<String?>(null)
+    val voiceNavEvent: StateFlow<String?> = _voiceNavEvent.asStateFlow()
+
+    val voiceSettings: StateFlow<VoiceAssistantSettings> = personaPreferences.voiceAssistantSettingsFlow
+        .stateIn(viewModelScope, SharingStarted.Eagerly, VoiceAssistantSettings())
+
     val connectivitySnapshot: StateFlow<ConnectivitySnapshot> = connectivityOrchestrator.snapshot
     val networkUsage: StateFlow<NetworkUsageSnapshot> = networkUsageTracker.snapshot
 
@@ -232,7 +332,7 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
     private val voiceController: VoiceController = VoiceController(
         context = application,
         onFinalSpeech = { transcript ->
-            sendCommand(transcript, InputModality.VOICE)
+            handleSpokenCommand(transcript)
         },
         onSpeechError = { errorMessage ->
             _coreState.update {
@@ -242,8 +342,14 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
                     bannerMessage = errorMessage
                 )
             }
+        },
+        onWakeStateStatusMessage = { msg ->
+            _coreState.update { it.copy(bannerMessage = msg) }
         }
     )
+
+    val voiceTelemetry: StateFlow<VoiceAssistantTelemetry> = voiceController.voiceTelemetry
+    val availableVoices: StateFlow<List<AvailableVoiceOption>> = voiceController.availableVoices
 
     private val _coreState = MutableStateFlow(
         CoreUiState(
@@ -528,6 +634,11 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
                 if (!msg.isNullOrBlank()) {
                     _coreState.update { it.copy(bannerMessage = msg) }
                 }
+            }
+        }
+        viewModelScope.launch {
+            personaPreferences.voiceAssistantSettingsFlow.collect { vSettings ->
+                voiceController.applyVoiceSettings(vSettings)
             }
         }
         viewModelScope.launch {
@@ -1079,9 +1190,12 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
         _coreState.update { it.copy(status = AssistantStatus.IDLE, partialTranscript = "") }
     }
 
+    fun onAppForegrounded() {
+        voiceController.onAppForegrounded()
+    }
+
     fun onAppBackgrounded() {
-        voiceController.stopListening(userRequested = false)
-        voiceController.stopSpeaking()
+        voiceController.onAppBackgrounded()
         _coreState.update { current ->
             val nextStatus = if (activeGenerationJob?.isActive == true) {
                 AssistantStatus.THINKING
@@ -1092,6 +1206,196 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
             }
             current.copy(status = nextStatus, partialTranscript = "")
         }
+    }
+
+    fun consumeVoiceNavEvent() {
+        _voiceNavEvent.value = null
+    }
+
+    fun onMicPermissionRevoked() {
+        voiceController.onPermissionRevoked()
+        viewModelScope.launch {
+            val current = personaPreferences.voiceAssistantSettingsFlow.first()
+            if (current.activeListeningEnabled) {
+                personaPreferences.saveVoiceAssistantSettings(current.copy(activeListeningEnabled = false))
+            }
+        }
+    }
+
+    fun setWakeWordListeningEnabled(enabled: Boolean, onFeedback: (String) -> Unit = {}) {
+        viewModelScope.launch {
+            val current = personaPreferences.voiceAssistantSettingsFlow.first()
+            val updated = current.copy(activeListeningEnabled = enabled)
+            personaPreferences.saveVoiceAssistantSettings(updated)
+            val started = voiceController.setActiveListeningEnabled(enabled)
+            if (enabled && !started) {
+                personaPreferences.saveVoiceAssistantSettings(current.copy(activeListeningEnabled = false))
+                val reason = voiceController.voiceTelemetry.value.lastErrorMessage
+                    ?: "Não foi possível ativar a escuta local neste dispositivo."
+                onFeedback(reason)
+            } else if (enabled) {
+                onFeedback("Escuta ativa iniciada: diga \"ASSISTENTE\".")
+            } else {
+                onFeedback("Escuta ativa desativada.")
+            }
+        }
+    }
+
+    fun updateVoiceAssistantSettings(transform: (VoiceAssistantSettings) -> VoiceAssistantSettings) {
+        viewModelScope.launch {
+            val current = personaPreferences.voiceAssistantSettingsFlow.first()
+            val next = transform(current)
+            personaPreferences.saveVoiceAssistantSettings(next)
+            voiceController.applyVoiceSettings(next)
+        }
+    }
+
+    fun interruptVoiceResponse() {
+        voiceController.interruptResponse()
+    }
+
+    private fun handleSpokenCommand(transcript: String) {
+        when (val intent = VoiceCommandRouter.route(transcript)) {
+            VoiceIntent.StopSpeakingOrListening -> {
+                stopVoiceOrSpeech()
+                voiceController.interruptResponse()
+            }
+            VoiceIntent.QueryTime -> {
+                val tel = skillsEngine.readTelemetry()
+                val reply = "Agora são ${tel.formattedTime}, ${tel.formattedDate}."
+                respondLocally(transcript, reply, "Consulta local de horário")
+            }
+            VoiceIntent.QueryLastConversation -> {
+                viewModelScope.launch {
+                    val last = runCatching { dao.getAllOnce().firstOrNull() }.getOrNull()
+                    val reply = if (last != null) {
+                        val (u, a) = last.resolvedTexts()
+                        "Sua última conversa foi: \"${u.take(100)}\". Eu respondi: \"${a.take(160)}\"."
+                    } else {
+                        "Ainda não há conversas salvas no histórico local."
+                    }
+                    respondLocally(transcript, reply, "Histórico local")
+                }
+            }
+            VoiceIntent.OpenProjects -> {
+                _voiceNavEvent.value = "projects"
+                respondLocally(transcript, "Abrindo seus projetos.", "Navegação por voz")
+            }
+            VoiceIntent.OpenSettings -> {
+                _voiceNavEvent.value = "persona"
+                respondLocally(transcript, "Abrindo as configurações do sistema.", "Navegação por voz")
+            }
+            VoiceIntent.OpenMemory -> {
+                _voiceNavEvent.value = "memory"
+                respondLocally(transcript, "Abrindo sua memória persistente.", "Navegação por voz")
+            }
+            VoiceIntent.OpenHistory -> {
+                _voiceNavEvent.value = "history"
+                respondLocally(transcript, "Abrindo o histórico de conversas.", "Navegação por voz")
+            }
+            is VoiceIntent.ForwardToOrchestrator -> {
+                sendCommand(intent.commandText, InputModality.VOICE)
+            }
+        }
+    }
+
+    private fun respondLocally(userText: String, replyText: String, label: String) {
+        val now = System.currentTimeMillis()
+        val settings = personaSettings.value
+        _operationalTrace.value = OperationalTrace(
+            stage = PipelineStage.RESPONSE,
+            intentLabel = label,
+            modelLabel = "Local (sem rede)",
+            isOffline = true,
+            activeTool = label,
+            resultSummary = replyText.take(120),
+            timestampMs = now
+        )
+        _coreState.update {
+            it.copy(
+                status = if (settings.autoSpeak) AssistantStatus.SPEAKING else AssistantStatus.IDLE,
+                latestExchange = ChatEntry(
+                    id = now,
+                    userText = userText,
+                    aiText = replyText,
+                    timestampMs = now,
+                    modality = InputModality.VOICE,
+                    skillLabel = label,
+                    isOfflineResponse = true
+                )
+            )
+        }
+        if (settings.autoSpeak) {
+            voiceController.speak(replyText, settings.voicePitch, settings.voiceRate)
+        } else {
+            voiceController.notifyResponseFinishedIfNotSpeaking()
+        }
+    }
+
+    fun runAgentDiagnosticPlan(objective: String = "Analisar projeto e status do dispositivo") {
+        viewModelScope.launch {
+            val profile = personaPreferences.personalityProfileFlow.first()
+            val defaultProjectId = runCatching { db.assistantProjectDao().getAllOnce().firstOrNull()?.id }.getOrNull() ?: 1L
+            _operationalTrace.value = OperationalTrace(
+                stage = PipelineStage.PLANNING,
+                intentLabel = "Plano multiagente",
+                modelLabel = "Agente Local 3.0",
+                isOffline = !profile.allowAutoWebSearch,
+                timestampMs = System.currentTimeMillis()
+            )
+            val steps = reasoningEngine.planForObjective(
+                objective = objective,
+                defaultProjectId = defaultProjectId,
+                allowWebSearch = profile.allowAutoWebSearch
+            )
+            val report = reasoningEngine.executePlan(
+                objective = objective,
+                plannedSteps = steps,
+                allowWebSearch = profile.allowAutoWebSearch,
+                allowSensitiveWrites = false
+            )
+            _agentLastReport.value = report
+            _operationalTrace.value = OperationalTrace(
+                stage = if (report.finalPhase == com.example.agent.AgentPhase.FAILED) PipelineStage.ERROR else PipelineStage.RESPONSE,
+                intentLabel = "Plano multiagente",
+                modelLabel = "Agente Local 3.0",
+                isOffline = !profile.allowAutoWebSearch,
+                activeTool = report.steps.lastOrNull()?.toolName,
+                memoryCitations = report.citations,
+                resultSummary = report.summary,
+                timestampMs = System.currentTimeMillis()
+            )
+        }
+    }
+
+    fun inspectSelfImprovements(onFeedback: (String) -> Unit = {}) {
+        viewModelScope.launch {
+            val defaultProjectId = runCatching { db.assistantProjectDao().getAllOnce().firstOrNull()?.id }.getOrNull() ?: 1L
+            val found = selfImprovementEngine.inspectAndPropose(defaultProjectId)
+            _improvementProposals.value = selfImprovementEngine.listProposals()
+            onFeedback(
+                if (found.isEmpty()) "Nenhuma correção pendente encontrada no sandbox."
+                else "${found.size} proposta(s) de patch gerada(s) e verificada(s)."
+            )
+        }
+    }
+
+    fun applyImprovementProposal(proposalId: String, onFeedback: (String) -> Unit = {}) {
+        val res = selfImprovementEngine.applyProposal(proposalId, userApproved = true)
+        _improvementProposals.value = selfImprovementEngine.listProposals()
+        res.fold(
+            onSuccess = { onFeedback("Patch aplicado em '${it.targetFileName}' com backup para reversão.") },
+            onFailure = { onFeedback(it.localizedMessage ?: "Falha ao aplicar patch.") }
+        )
+    }
+
+    fun rollbackImprovementProposal(proposalId: String, onFeedback: (String) -> Unit = {}) {
+        val res = selfImprovementEngine.rollbackProposal(proposalId)
+        _improvementProposals.value = selfImprovementEngine.listProposals()
+        res.fold(
+            onSuccess = { onFeedback("Alteração revertida em '${it.targetFileName}'.") },
+            onFailure = { onFeedback(it.localizedMessage ?: "Falha ao reverter patch.") }
+        )
     }
 
     fun buildFallbackRecognizerIntent(): Intent = voiceController.buildFallbackRecognizerIntent()
@@ -1294,9 +1598,18 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
         }
 
         activeGenerationJob = viewModelScope.launch {
+            voiceController.notifyProcessingStarted()
+            _operationalTrace.value = OperationalTrace(
+                stage = PipelineStage.INPUT,
+                intentLabel = "Processando entrada",
+                timestampMs = System.currentTimeMillis()
+            )
             val connSnapshot = connectivityOrchestrator.refresh()
             val profile = personaPreferences.personalityProfileFlow.first()
+            _operationalTrace.value = _operationalTrace.value.copy(stage = PipelineStage.MEMORY_RETRIEVAL)
             val activeMemory = runCatching { cognitiveMemory.retrieveActiveMemory(cleaned) }
+                .getOrNull()
+            val ragPacket = runCatching { ragEngine.retrieveContext(cleaned, maxDocuments = 5, maxBudgetChars = 2_000) }
                 .getOrNull()
             val selectedModel = runCatching {
                 localModelDao.getAllOnce().firstOrNull { it.isSelected && it.isAvailable }?.toDomain()
@@ -1306,6 +1619,20 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
                 connectivity = connSnapshot.status,
                 preferredMode = profile.preferredMode,
                 hasReadyLocalModel = hasReadyLocalModel
+            )
+            val isOfflineRoute = route != CognitiveOrchestrator.RouteDecision.ONLINE_REMOTE
+            _operationalTrace.value = OperationalTrace(
+                stage = PipelineStage.MODEL_SELECTION,
+                intentLabel = ragPacket?.intentLabel ?: "consulta_geral",
+                modelLabel = when (route) {
+                    CognitiveOrchestrator.RouteDecision.ONLINE_REMOTE -> "Gemini Online"
+                    CognitiveOrchestrator.RouteDecision.OFFLINE_LOCAL_MODEL -> selectedModel?.displayName ?: "Modelo Local"
+                    CognitiveOrchestrator.RouteDecision.OFFLINE_MEMORY_ONLY -> "Memória Local (sem LLM)"
+                },
+                isOffline = isOfflineRoute,
+                activeTool = skillResult?.title,
+                memoryCitations = ragPacket?.citations.orEmpty(),
+                timestampMs = System.currentTimeMillis()
             )
 
             _coreState.update { it.copy(activeMemoryHits = activeMemory?.totalMatched ?: 0) }
@@ -1428,37 +1755,82 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
                         )
                     )
                 }
+                _operationalTrace.value = _operationalTrace.value.copy(
+                    stage = PipelineStage.MEMORY_UPDATE,
+                    modelLabel = modelUsed ?: _operationalTrace.value.modelLabel,
+                    isOffline = isOffline,
+                    activeTool = effectiveSkillLabel,
+                    resultSummary = if (savedId > 0L) "Resposta verificada e salva (#$savedId)" else "Resposta exibida (aviso de persistência)",
+                    errorMessage = persistenceWarning,
+                    timestampMs = recordTimestamp
+                )
                 if (settings.autoSpeak) {
                     voiceController.speak(replyText, settings.voicePitch, settings.voiceRate)
+                } else {
+                    voiceController.notifyResponseFinishedIfNotSpeaking()
                 }
             }
 
             if (route == CognitiveOrchestrator.RouteDecision.OFFLINE_LOCAL_MODEL && selectedModel != null) {
                 val startedMs = System.currentTimeMillis()
-                val promptWithMemory = aiRepository.buildEnrichedPrompt(
-                    userMessage = cleaned,
-                    telemetry = telemetryAfter,
-                    skillResult = skillResult,
-                    uiConfig = uiConfig.value,
-                    activeMemory = activeMemory
+                _hybridRouterState.value = HybridRouterState.OFFLINE_LOCAL
+                val systemPrompt = buildString {
+                    append(AdaptivePersonalityEngine.buildSystemPromptAddendum(profile))
+                    if (ragPacket != null && ragPacket.formattedContext.isNotBlank()) {
+                        append("\n\n").append(ragPacket.formattedContext)
+                    }
+                    if (!skillResult?.detail.isNullOrBlank()) {
+                        append("\n\nResultado da ferramenta local: ").append(skillResult?.detail)
+                    }
+                }.trim()
+                val localPrompt = voiceConversationEngine.buildContextualizedPrompt(cleaned)
+                val streamResult = localLlmEngine.generateStreaming(
+                    model = selectedModel,
+                    systemInstruction = systemPrompt,
+                    userPrompt = localPrompt,
+                    temperature = if (profile.creativity >= 0.7f) 0.8 else 0.55,
+                    onTokenChunk = { partial ->
+                        _coreState.update { state ->
+                            state.copy(
+                                latestExchange = placeholder.copy(
+                                    aiText = partial,
+                                    isStreaming = true,
+                                    modelUsed = selectedModel.displayName,
+                                    connectivityMode = ConnectivityStatus.OFFLINE,
+                                    isOfflineResponse = true
+                                )
+                            )
+                        }
+                    }
                 )
-                when (val localRes = offlineEngine.inferenceEngine.generate(promptWithMemory, selectedModel)) {
-                    is LocalInferenceResult.Success -> {
+                when (streamResult) {
+                    is LocalStreamResult.Success -> {
+                        voiceConversationEngine.recordTurn(cleaned, streamResult.fullText)
                         persistAndAdapt(
-                            replyText = localRes.text,
-                            effectiveConn = connSnapshot.status,
+                            replyText = streamResult.fullText,
+                            effectiveConn = ConnectivityStatus.OFFLINE,
                             isOffline = true,
-                            modelUsed = localRes.modelName,
-                            firstTokenMs = localRes.latencyMs,
-                            totalMs = localRes.latencyMs
+                            modelUsed = "${streamResult.modelName} (LiteRT-LM)",
+                            firstTokenMs = streamResult.firstTokenMs,
+                            totalMs = streamResult.totalMs
                         )
                     }
-                    is LocalInferenceResult.RuntimeUnavailable -> {
+                    is LocalStreamResult.Cancelled -> {
+                        persistAndAdapt(
+                            replyText = streamResult.partialText.ifBlank { "Geração local cancelada." },
+                            effectiveConn = ConnectivityStatus.OFFLINE,
+                            isOffline = true,
+                            modelUsed = "${selectedModel.displayName} (cancelado)",
+                            totalMs = System.currentTimeMillis() - startedMs
+                        )
+                    }
+                    is LocalStreamResult.Unavailable -> {
+                        _hybridRouterState.value = HybridRouterState.MODEL_UNAVAILABLE
                         val (report, offlineSources) = CognitiveOrchestrator.buildHonestOfflineReport(
                             query = cleaned,
                             activeMemory = activeMemory ?: com.example.model.ActiveMemorySnapshot(),
                             skillResultDetail = skillResult?.detail,
-                            runtimeUnavailableReason = localRes.reason
+                            runtimeUnavailableReason = streamResult.reason
                         )
                         persistAndAdapt(
                             replyText = report,
@@ -1470,12 +1842,13 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
                             searchEngineLabel = if (offlineSources.isNotEmpty()) "WKCE Offline" else null
                         )
                     }
-                    is LocalInferenceResult.Error -> {
+                    is LocalStreamResult.Failure -> {
+                        _hybridRouterState.value = HybridRouterState.OFFLINE_MEMORY_ONLY
                         val (report, offlineSources) = CognitiveOrchestrator.buildHonestOfflineReport(
                             query = cleaned,
                             activeMemory = activeMemory ?: com.example.model.ActiveMemorySnapshot(),
                             skillResultDetail = skillResult?.detail,
-                            runtimeUnavailableReason = localRes.message
+                            runtimeUnavailableReason = streamResult.message
                         )
                         persistAndAdapt(
                             replyText = report,
@@ -1688,12 +2061,60 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun registerLocalModel(uri: Uri, onFeedback: (String) -> Unit) {
         viewModelScope.launch {
-            val result = offlineEngine.registerModelFromUri(uri)
+            val result = localModelManager.importModelToInternalStorage(uri)
             result.onSuccess { model ->
+                localResourceManager.captureSnapshot()
                 val compat = offlineEngine.evaluateCompatibility(model, _deviceResourceProfile.value)
-                onFeedback("Modelo registrado: ${model.displayName} (${model.format}, ${compat.label}).")
+                onFeedback("Modelo importado para uso offline: ${model.displayName} (${model.format}, ${compat.label}).")
             }.onFailure { err ->
-                onFeedback("Falha ao registrar modelo: ${err.localizedMessage ?: "arquivo inválido"}.")
+                onFeedback("Falha ao importar modelo: ${err.localizedMessage ?: "arquivo inválido"}.")
+            }
+        }
+    }
+
+    fun installCatalogModel(entry: ModelCatalogEntry, onFeedback: (String) -> Unit) {
+        viewModelScope.launch {
+            val res = localModelManager.downloadCatalogModel(entry, userAuthorized = true)
+            res.onSuccess { model ->
+                localResourceManager.captureSnapshot()
+                onFeedback("Modelo '${model.displayName}' instalado e pronto para uso offline.")
+            }.onFailure { err ->
+                onFeedback("Falha ao instalar '${entry.displayName}': ${err.localizedMessage ?: "erro de rede"}.")
+            }
+        }
+    }
+
+    fun cancelModelDownload() {
+        localModelManager.cancelDownload()
+    }
+
+    fun unloadLocalModel(onFeedback: (String) -> Unit = {}) {
+        viewModelScope.launch {
+            localLlmEngine.unload()
+            localResourceManager.captureSnapshot()
+            onFeedback("Modelo local descarregado da memória RAM.")
+        }
+    }
+
+    fun testLocalInference(onFeedback: (String) -> Unit) {
+        viewModelScope.launch {
+            val selected = runCatching {
+                localModelDao.getAllOnce().firstOrNull { it.isSelected && it.isAvailable }?.toDomain()
+            }.getOrNull()
+            if (selected == null) {
+                onFeedback("Instale ou importe um modelo .litertlm antes de testar a inferência.")
+                return@launch
+            }
+            val result = localLlmEngine.generateStreaming(
+                model = selected,
+                systemInstruction = "Responda de forma breve em português brasileiro.",
+                userPrompt = "Diga uma frase curta confirmando que está rodando localmente sem internet."
+            )
+            when (result) {
+                is LocalStreamResult.Success -> onFeedback("Inferência OK (${result.totalMs} ms): ${result.fullText.take(120)}")
+                is LocalStreamResult.Cancelled -> onFeedback("Teste cancelado.")
+                is LocalStreamResult.Unavailable -> onFeedback("Indisponível: ${result.reason}")
+                is LocalStreamResult.Failure -> onFeedback("Falha na inferência: ${result.message}")
             }
         }
     }
@@ -1710,10 +2131,47 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    fun deleteLocalModelAndStorage(model: LocalModelItem, onFeedback: (String) -> Unit) {
+        viewModelScope.launch {
+            if (localLoadedModelName.value == model.displayName) {
+                localLlmEngine.unload()
+            }
+            val freed = localModelManager.deleteModelAndFreeStorage(model)
+            localResourceManager.captureSnapshot()
+            val freedMb = freed / (1024L * 1024L)
+            onFeedback("Modelo '${model.displayName}' removido (${freedMb} MB liberados).")
+        }
+    }
+
+    fun setMultiAgentMode(mode: MultiAgentAutonomyMode) {
+        multiAgentEngine.setAutonomyMode(mode)
+    }
+
+    fun runMultiAgentDiagnostic(onFeedback: (String) -> Unit = {}) {
+        viewModelScope.launch {
+            val defaultProjectId = runCatching { db.assistantProjectDao().getAllOnce().firstOrNull()?.id }.getOrNull() ?: 1L
+            val isOnline = connectivitySnapshot.value.status == ConnectivityStatus.ONLINE
+            val profile = personaPreferences.personalityProfileFlow.first()
+            val report = multiAgentEngine.orchestrate(
+                objective = "Analisar projeto atual, memória e status do dispositivo",
+                projectId = defaultProjectId,
+                isOnline = isOnline,
+                allowWebSearch = profile.allowAutoWebSearch
+            )
+            _agentLastReport.value = report
+            onFeedback(report.summary)
+        }
+    }
+
+    fun cancelMultiAgentRun() {
+        multiAgentEngine.cancelCurrentRun()
+    }
+
     fun scanLocalModels(onFeedback: (String) -> Unit) {
         viewModelScope.launch {
             val count = offlineEngine.scanBundledModelsDirectory()
             refreshDeviceProfile()
+            localResourceManager.captureSnapshot()
             onFeedback(if (count > 0) "$count modelo(s) encontrado(s) no diretório interno." else "Nenhum modelo local encontrado em files/models/.")
         }
     }
@@ -2391,6 +2849,7 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
         connectivityOrchestrator.stop()
         stopCloudListeners()
         voiceController.release()
+        localLlmEngine.shutdown()
         super.onCleared()
     }
 

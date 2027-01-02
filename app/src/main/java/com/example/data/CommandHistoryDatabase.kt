@@ -353,8 +353,17 @@ interface ExecutionLogDao {
     @Query("SELECT COUNT(*) FROM execution_logs WHERE skillId = :skillId")
     suspend fun countBySkill(skillId: String): Int
 
+    @Query("SELECT * FROM execution_logs WHERE skillId = :skillId ORDER BY timestampMs DESC LIMIT 100")
+    suspend fun getBySkill(skillId: String): List<ExecutionLogEntity>
+
+    @Query("SELECT * FROM execution_logs WHERE id = :id LIMIT 1")
+    suspend fun getById(id: Long): ExecutionLogEntity?
+
     @Insert
     suspend fun insert(log: ExecutionLogEntity): Long
+
+    @Update
+    suspend fun update(log: ExecutionLogEntity)
 
     @Query("UPDATE execution_logs SET phase = :phase, userAuthorized = :authorized, resultSummary = :summary, errorDetail = :error WHERE id = :id")
     suspend fun updateResult(id: Long, phase: String, authorized: Boolean, summary: String, error: String?)

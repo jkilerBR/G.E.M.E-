@@ -104,6 +104,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.ai.configureAppCheck
 import com.example.cloud.GitHubUpdateChecker
 import com.example.cognitive.OfflineIntelligenceEngine
+import com.example.model.AssistantStatus
 import com.example.model.ConnectivityStatus
 import com.example.model.EvolutionApprovalStatus
 import com.example.model.InputModality
@@ -208,6 +209,20 @@ private fun DarkAssistantApp(
     val isBubbleActive by OverlayUtils.isBubbleActive.collectAsStateWithLifecycle()
     val connectivitySnapshot by viewModel.connectivitySnapshot.collectAsStateWithLifecycle()
     val networkUsage by viewModel.networkUsage.collectAsStateWithLifecycle()
+    val voiceSettings by viewModel.voiceSettings.collectAsStateWithLifecycle()
+    val voiceTelemetry by viewModel.voiceTelemetry.collectAsStateWithLifecycle()
+    val availableVoices by viewModel.availableVoices.collectAsStateWithLifecycle()
+    val localResourceSnapshot by viewModel.localResourceSnapshot.collectAsStateWithLifecycle()
+    val localEngineStatus by viewModel.localEngineStatus.collectAsStateWithLifecycle()
+    val localLoadedModelName by viewModel.localLoadedModelName.collectAsStateWithLifecycle()
+    val localEngineLastError by viewModel.localEngineLastError.collectAsStateWithLifecycle()
+    val modelDownloadProgress by viewModel.modelDownloadProgress.collectAsStateWithLifecycle()
+    val hybridRouterState by viewModel.hybridRouterState.collectAsStateWithLifecycle()
+    val multiAgentState by viewModel.multiAgentState.collectAsStateWithLifecycle()
+    val operationalTrace by viewModel.operationalTrace.collectAsStateWithLifecycle()
+    val agentLastReport by viewModel.agentLastReport.collectAsStateWithLifecycle()
+    val improvementProposals by viewModel.improvementProposals.collectAsStateWithLifecycle()
+    val voiceNavEvent by viewModel.voiceNavEvent.collectAsStateWithLifecycle()
     val personalityProfile by viewModel.personalityProfile.collectAsStateWithLifecycle()
     val webKnowledgeEntries by viewModel.webKnowledgeEntries.collectAsStateWithLifecycle()
     val storageStats by viewModel.storageStats.collectAsStateWithLifecycle()
@@ -240,6 +255,28 @@ private fun DarkAssistantApp(
         mutableStateOf(OverlayUtils.canDrawOverlays(context))
     }
 
+    LaunchedEffect(voiceNavEvent) {
+        when (voiceNavEvent) {
+            "projects" -> currentDestination = AppDestination.PROJECTS
+            "persona" -> currentDestination = AppDestination.PERSONA
+            "memory" -> currentDestination = AppDestination.MEMORY
+            "history" -> currentDestination = AppDestination.MEMORY
+        }
+        if (voiceNavEvent != null) viewModel.consumeVoiceNavEvent()
+    }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            viewModel.updateVoiceAssistantSettings { it.copy(backgroundListeningAllowed = true) }
+        } else {
+            scope.launch {
+                snackbarHostState.showSnackbar("Permissão de notificação negada; escuta em segundo plano desativada.")
+            }
+        }
+    }
+
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_STOP) {
@@ -249,7 +286,11 @@ private fun DarkAssistantApp(
                     context,
                     Manifest.permission.RECORD_AUDIO
                 ) == PackageManager.PERMISSION_GRANTED
+                if (!hasMicPermission && voiceSettings.activeListeningEnabled) {
+                    viewModel.onMicPermissionRevoked()
+                }
                 hasOverlayPermission = OverlayUtils.canDrawOverlays(context)
+                viewModel.onAppForegrounded()
                 viewModel.refreshTelemetry()
             }
         }
@@ -544,6 +585,8 @@ private fun DarkAssistantApp(
                                 recentHistory = historyEntries,
                                 activeModelLabel = activeModelLabel,
                                 availableRamLabel = availableRamLabel,
+                                voiceTelemetry = voiceTelemetry,
+                                operationalTrace = operationalTrace,
                                 onOpenHistory = { currentDestination = AppDestination.MEMORY }
                             )
 
@@ -736,6 +779,66 @@ private fun DarkAssistantApp(
                                 viewModel.clearNetworkUsageLog()
                                 showMessage("Registro de consumo de internet limpo.")
                             },
+                            voiceSettings = voiceSettings,
+                            voiceTelemetry = voiceTelemetry,
+                            availableVoices = availableVoices,
+                            isSpeaking = coreState.status == AssistantStatus.SPEAKING,
+                            onToggleActiveListening = { enable ->
+                                if (enable && !hasMicPermission) {
+                                    micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                    showMessage("Autorize o microfone e ative a escuta novamente.")
+                                } else {
+                                    viewModel.setWakeWordListeningEnabled(enable, onFeedback = showMessage)
+                                }
+                            },
+                            onToggleBackgroundListening = { enable ->
+                                if (enable && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                    ContextCompat.checkSelfPermission(
+                                        context,
+                                        Manifest.permission.POST_NOTIFICATIONS
+                                    ) != PackageManager.PERMISSION_GRANTED
+                                ) {
+                                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                } else {
+                                    viewModel.updateVoiceAssistantSettings { it.copy(backgroundListeningAllowed = enable) }
+                                }
+                            },
+                            onToggleOfflinePriority = { enable ->
+                                viewModel.updateVoiceAssistantSettings { it.copy(preferOfflineRecognition = enable) }
+                            },
+                            onToggleActivationSound = { enable ->
+                                viewModel.updateVoiceAssistantSettings { it.copy(activationSoundEnabled = enable) }
+                            },
+                            onSelectVoiceSensitivity = { sens ->
+                                viewModel.updateVoiceAssistantSettings { it.copy(sensitivity = sens) }
+                            },
+                            onSelectVoice = { name ->
+                                viewModel.updateVoiceAssistantSettings { it.copy(selectedVoiceName = name) }
+                            },
+                            onInterruptVoice = viewModel::interruptVoiceResponse,
+                            agentLastReport = agentLastReport,
+                            improvementProposals = improvementProposals,
+                            agentToolCount = viewModel.functionCallingEngine.toolSpecs.size,
+                            onRunAgentDiagnostic = { viewModel.runAgentDiagnosticPlan() },
+                            onInspectImprovements = { viewModel.inspectSelfImprovements(showMessage) },
+                            onApplyProposal = { id -> viewModel.applyImprovementProposal(id, showMessage) },
+                            onRollbackProposal = { id -> viewModel.rollbackImprovementProposal(id, showMessage) },
+                            routerState = hybridRouterState,
+                            localEngineStatus = localEngineStatus,
+                            loadedLocalModelName = localLoadedModelName,
+                            localEngineError = localEngineLastError,
+                            localResourceSnapshot = localResourceSnapshot,
+                            localModelCatalog = viewModel.localModelManager.verifiedCatalog,
+                            modelDownloadProgress = modelDownloadProgress,
+                            onInstallCatalogModel = { entry -> viewModel.installCatalogModel(entry, showMessage) },
+                            onCancelModelDownload = viewModel::cancelModelDownload,
+                            onDeleteLocalModelItem = { item -> viewModel.deleteLocalModelAndStorage(item, showMessage) },
+                            onTestLocalInference = { viewModel.testLocalInference(showMessage) },
+                            onUnloadLocalModel = { viewModel.unloadLocalModel(showMessage) },
+                            multiAgentState = multiAgentState,
+                            onSelectMultiAgentMode = viewModel::setMultiAgentMode,
+                            onRunMultiAgentDiagnostic = { viewModel.runMultiAgentDiagnostic(showMessage) },
+                            onCancelMultiAgentRun = viewModel::cancelMultiAgentRun,
                             storageStats = storageStats,
                             hasMicPermission = hasMicPermission,
                             onRequestMicPermission = {

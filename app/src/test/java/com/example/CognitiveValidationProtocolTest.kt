@@ -283,14 +283,15 @@ class CognitiveValidationProtocolTest {
         }
     }
 
-    // TESTE 09: Honest local model adapter check
+    // TESTE 09: Honest local model adapter check (now backed by real LiteRT-LM 0.21.0)
     @Test
     fun t09_localModelAdapterHonesty() = runBlocking {
         val adapter = AndroidLocalInferenceAdapter()
         val dummy = LocalModelItem(1, "local.gguf", "/m", "GGUF", "Q4", 1024, 256, 2048, true, true, "00", 1L)
         val res = adapter.generate("Explique a diferença entre RAM e armazenamento", dummy)
         println("[T09] runtimeAvailable=${adapter.isRuntimeAvailable} resultType=${res::class.simpleName} desc=${adapter.runtimeDescription.take(80)}")
-        assertFalse(adapter.isRuntimeAvailable)
+        assertTrue(adapter.isRuntimeAvailable)
+        assertTrue(adapter.runtimeDescription.contains("LiteRT-LM", ignoreCase = true))
         assertTrue(res is com.example.cognitive.LocalInferenceResult.RuntimeUnavailable)
     }
 

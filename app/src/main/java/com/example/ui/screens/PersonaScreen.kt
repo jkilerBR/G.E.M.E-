@@ -82,9 +82,22 @@ import coil.compose.AsyncImage
 import com.example.R
 import com.example.cloud.AppUpdateUiState
 import com.example.cloud.CloudAccountState
+import com.example.agent.AgentRunReport
+import com.example.agent.ImprovementProposal
+import com.example.agent.MultiAgentAutonomyMode
+import com.example.agent.MultiAgentRunState
+import com.example.localai.HybridRouterState
+import com.example.localai.LocalEngineStatus
+import com.example.localai.LocalResourceSnapshot
+import com.example.localai.ModelCatalogEntry
+import com.example.localai.ModelDownloadProgress
 import com.example.cloud.GITHUB_REPO_URL
 import com.example.data.NetworkUsageSnapshot
 import com.example.model.AdaptivePersonalityProfile
+import com.example.voice.AvailableVoiceOption
+import com.example.voice.VoiceAssistantSettings
+import com.example.voice.VoiceAssistantTelemetry
+import com.example.voice.VoiceSensitivity
 import com.example.model.AutonomyLevel
 import com.example.model.ConnectivitySnapshot
 import com.example.model.DeviceResourceProfile
@@ -165,6 +178,40 @@ fun PersonaScreen(
     onToggleCloudSync: (Boolean) -> Unit = {},
     networkUsage: NetworkUsageSnapshot = NetworkUsageSnapshot(),
     onClearNetworkUsage: () -> Unit = {},
+    voiceSettings: VoiceAssistantSettings = VoiceAssistantSettings(),
+    voiceTelemetry: VoiceAssistantTelemetry = VoiceAssistantTelemetry(),
+    availableVoices: List<AvailableVoiceOption> = emptyList(),
+    isSpeaking: Boolean = false,
+    onToggleActiveListening: (Boolean) -> Unit = {},
+    onToggleBackgroundListening: (Boolean) -> Unit = {},
+    onToggleOfflinePriority: (Boolean) -> Unit = {},
+    onToggleActivationSound: (Boolean) -> Unit = {},
+    onSelectVoiceSensitivity: (VoiceSensitivity) -> Unit = {},
+    onSelectVoice: (String?) -> Unit = {},
+    onInterruptVoice: () -> Unit = {},
+    agentLastReport: AgentRunReport? = null,
+    improvementProposals: List<ImprovementProposal> = emptyList(),
+    agentToolCount: Int = 12,
+    onRunAgentDiagnostic: () -> Unit = {},
+    onInspectImprovements: () -> Unit = {},
+    onApplyProposal: (String) -> Unit = {},
+    onRollbackProposal: (String) -> Unit = {},
+    routerState: HybridRouterState = HybridRouterState.ONLINE_REMOTE,
+    localEngineStatus: LocalEngineStatus = LocalEngineStatus.UNLOADED,
+    loadedLocalModelName: String? = null,
+    localEngineError: String? = null,
+    localResourceSnapshot: LocalResourceSnapshot = LocalResourceSnapshot(),
+    localModelCatalog: List<ModelCatalogEntry> = emptyList(),
+    modelDownloadProgress: ModelDownloadProgress = ModelDownloadProgress(),
+    onInstallCatalogModel: (ModelCatalogEntry) -> Unit = {},
+    onCancelModelDownload: () -> Unit = {},
+    onDeleteLocalModelItem: (LocalModelItem) -> Unit = {},
+    onTestLocalInference: () -> Unit = {},
+    onUnloadLocalModel: () -> Unit = {},
+    multiAgentState: MultiAgentRunState = MultiAgentRunState(),
+    onSelectMultiAgentMode: (MultiAgentAutonomyMode) -> Unit = {},
+    onRunMultiAgentDiagnostic: () -> Unit = {},
+    onCancelMultiAgentRun: () -> Unit = {},
     storageStats: MemoryStorageStats? = null,
     hasMicPermission: Boolean = false,
     onRequestMicPermission: () -> Unit = {},
@@ -375,6 +422,35 @@ fun PersonaScreen(
                         onTestVoice = onTestVoice
                     )
                 }
+
+                item {
+                    LocalIntelligenceCard(
+                        routerState = routerState,
+                        engineStatus = localEngineStatus,
+                        loadedModelName = loadedLocalModelName,
+                        lastEngineError = localEngineError,
+                        resourceSnapshot = localResourceSnapshot,
+                        installedModels = localModels,
+                        catalog = localModelCatalog,
+                        downloadProgress = modelDownloadProgress,
+                        onInstallCatalogModel = onInstallCatalogModel,
+                        onCancelDownload = onCancelModelDownload,
+                        onImportModel = onPickModelSaf,
+                        onSelectModel = onSelectLocalModel,
+                        onDeleteModel = onDeleteLocalModelItem,
+                        onTestInference = onTestLocalInference,
+                        onUnloadEngine = onUnloadLocalModel
+                    )
+                }
+
+                item {
+                    MultiAgentPanelCard(
+                        state = multiAgentState,
+                        onSelectMode = onSelectMultiAgentMode,
+                        onRunOrchestration = onRunMultiAgentDiagnostic,
+                        onCancel = onCancelMultiAgentRun
+                    )
+                }
             }
 
             // ===== 2. PERSONALIDADE =====
@@ -452,6 +528,34 @@ fun PersonaScreen(
                         profile = personalityProfile,
                         onToggleAutoWeb = onToggleAutoWeb,
                         onToggleCloudSync = onToggleCloudSync
+                    )
+                }
+
+                item {
+                    VoiceAssistantControlCard(
+                        voiceSettings = voiceSettings,
+                        telemetry = voiceTelemetry,
+                        availableVoices = availableVoices,
+                        isSpeaking = isSpeaking,
+                        onToggleActiveListening = onToggleActiveListening,
+                        onToggleBackgroundListening = onToggleBackgroundListening,
+                        onToggleOfflinePriority = onToggleOfflinePriority,
+                        onToggleActivationSound = onToggleActivationSound,
+                        onSelectSensitivity = onSelectVoiceSensitivity,
+                        onSelectVoice = onSelectVoice,
+                        onInterruptVoice = onInterruptVoice
+                    )
+                }
+
+                item {
+                    AgentControlCard(
+                        lastReport = agentLastReport,
+                        proposals = improvementProposals,
+                        toolCount = agentToolCount,
+                        onRunDiagnosticPlan = onRunAgentDiagnostic,
+                        onInspectImprovements = onInspectImprovements,
+                        onApplyProposal = onApplyProposal,
+                        onRollbackProposal = onRollbackProposal
                     )
                 }
 

@@ -101,6 +101,24 @@ object AdaptivePersonalityEngine {
         )
     }
 
+    fun buildSystemPromptAddendum(profile: AdaptivePersonalityProfile): String {
+        val tone = when {
+            profile.formality >= 0.7f -> "formal e respeitoso"
+            profile.formality <= 0.3f -> "casual e próximo"
+            else -> "equilibrado e claro"
+        }
+        val depthText = when {
+            profile.depth >= 0.7f -> "aprofundado com detalhes"
+            profile.depth <= 0.3f -> "direto e resumido"
+            else -> "objetivo com contexto suficiente"
+        }
+        val humorText = if (profile.humor >= 0.6f) "humor leve quando oportuno" else "sem brincadeiras desnecessárias"
+        val techText = if (profile.technicalStyle >= 0.6f) "linguagem técnica precisa" else "explicações acessíveis"
+        return "Você é o ASSISTENTE rodando localmente em português brasileiro (pt-BR). " +
+            "Estilo: $tone, $depthText, $humorText, $techText. " +
+            "Não invente memórias nem afirme ter executado ferramentas não confirmadas."
+    }
+
     private fun nudge(value: Float, delta: Float): Float =
         (value + delta.coerceIn(-MAX_DELTA, MAX_DELTA)).coerceIn(0f, 1f)
 }

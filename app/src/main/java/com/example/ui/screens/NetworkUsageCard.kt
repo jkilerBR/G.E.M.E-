@@ -401,6 +401,7 @@ private fun categoryAccent(category: NetworkUsageCategory): Color = when (catego
     NetworkUsageCategory.IMAGE_GEN -> ElectricBlueBright
     NetworkUsageCategory.CLOUD_SYNC -> Color(0xFFB388FF)
     NetworkUsageCategory.UPDATES -> Color(0xFFFFB74D)
+    NetworkUsageCategory.MODEL_DOWNLOAD -> Color(0xFF4DD0E1)
 }
 
 private fun formatDateShort(tsMs: Long): String {
